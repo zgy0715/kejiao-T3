@@ -1,0 +1,47 @@
+{
+  "glossary_version": "demo-v1",
+  "courses": {
+    "demo": {
+      "slides": "slides",
+      "subtitles": "subtitles",
+      "decks": {
+        "example.pptx": "intro"
+      },
+      "lectures": {
+        "example.srt": [
+          {
+            "first": 1,
+            "last": 2,
+            "chapter": "intro",
+            "pages": [
+              [
+                "example.pptx",
+                1,
+                2
+              ]
+            ],
+            "basis": "合成示例，按实际教学内容核对后替换。",
+            "trial": true
+          }
+        ]
+      },
+      "terms": [
+        {
+          "term": "示例树",
+          "variant": "示例数",
+          "aliases": [
+            "示例树形结构"
+          ],
+          "context": [
+            "根节点",
+            "子节点"
+          ],
+          "block": [
+            "数量"
+          ],
+          "reason": "同条内出现树结构术语时消歧。"
+        }
+      ]
+    }
+  }
+}

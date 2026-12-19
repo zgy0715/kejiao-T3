@@ -2,7 +2,7 @@
 
 基于大模型知识抽取的课程知识图谱系统设计与实现 · 选题三
 
-**Phase 1 · 0.2.0**　已提供 22 类数据记录、JSON Schema、离线校验与合成样例。网页仍用于本地环境检查。知识抽取、图谱展示与实验分析尚未实现。运行本版本无需模型密钥或课程资料。
+**Phase 2 · 0.3.0**　支持离线登记课程文件、解析 PPTX 和 SRT、核查质量、按教学段清洗分块并回查原文。网页仍用于环境检查。知识抽取、图谱展示与实验分析尚未实现。启动检查页和测试无需模型密钥或课程原件。
 
 ## Windows 快速启动
 
@@ -18,6 +18,7 @@
 ## 工程入口
 
 - [安装、配置、调试与测试](system/README.md)
+- [课程资料预处理与原文定位](system/docs/PREPARATION.md)
 - [数据契约、公开接口和样例验证](system/docs/DATA_CONTRACTS.md)
 - [开发阶段与验收](system/docs/DEVELOPMENT_PLAN.md)
 - [模块职责与数据流](system/docs/ARCHITECTURE.md)

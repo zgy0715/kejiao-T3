@@ -16,6 +16,9 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("schema", help="Print the JSON Schema for all record types")
     validate = commands.add_parser("validate", help="Validate one JSON record or a linked array")
     validate.add_argument("file", type=Path)
+    preparation = commands.add_parser("prepare", help="Prepare local materials and a quality report")
+    preparation.add_argument("--root", type=Path, default=ROOT.parent)
+    preparation.add_argument("--plan", type=Path, help="Local JSON plan with course and segment mappings")
     args = parser.parse_args(argv)
 
     if args.command in {"schema", "validate"}:
@@ -26,6 +29,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         settings = load_settings()
         configure_logging(settings)
+        if args.command == "prepare":
+            from .preparation.pipeline import prepare
+
+            plan = args.plan or settings.data_dir / "manifests" / "prepare.local.json"
+            return prepare(args.root, plan, settings.data_dir)
         if args.command == "init":
             initialize(settings.data_dir)
             print(f"Data directories ready: {settings.data_dir}")

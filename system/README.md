@@ -12,6 +12,7 @@
 | `.\.venv\Scripts\python.exe -m kg_pipeline doctor` | 只读检查本地目录和构建入口，打印环境版本、路径与启动地址 |
 | `.\.venv\Scripts\python.exe -m kg_pipeline validate schemas/examples/subtitles.json` | 离线验证跨条目原文、时间戳与引用 |
 | `.\.venv\Scripts\python.exe -m kg_pipeline schema` | 向标准输出写入 JSON Schema |
+| `.\.venv\Scripts\python.exe -m kg_pipeline prepare` | 根据本地计划生成资料清单、分段、原文位置和质量报告，详见[预处理说明](docs/PREPARATION.md) |
 | `.\.venv\Scripts\python.exe -m pytest -q` | 独立运行后端测试 |
 | `npm.cmd --prefix webapp run build` | 重新检查类型并构建前端 |
 
