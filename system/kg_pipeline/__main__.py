@@ -1,6 +1,7 @@
 import argparse
 import platform
 import sys
+from pathlib import Path
 
 from .config import ROOT, VERSION, configure_logging, load_settings
 from .workspace import initialize, missing_folders
@@ -12,7 +13,15 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("init", help="Create missing local data directories")
     commands.add_parser("doctor", help="Check the local installation without writing data")
+    commands.add_parser("schema", help="Print the JSON Schema for all record types")
+    validate = commands.add_parser("validate", help="Validate one JSON record or a linked array")
+    validate.add_argument("file", type=Path)
     args = parser.parse_args(argv)
+
+    if args.command in {"schema", "validate"}:
+        from .contracts.cli import check_file, print_schema
+
+        return print_schema() if args.command == "schema" else check_file(args.file)
 
     try:
         settings = load_settings()

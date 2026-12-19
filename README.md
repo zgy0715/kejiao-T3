@@ -2,7 +2,7 @@
 
 基于大模型知识抽取的课程知识图谱系统设计与实现 · 选题三
 
-**Phase 0 · 0.1.0**　当前可安装并启动本地工程，检查浏览器、Flask 和数据目录是否连通。知识抽取、图谱展示与实验分析尚未实现。运行本版本无需模型密钥或课程资料。
+**Phase 1 · 0.2.0**　已提供 22 类数据记录、JSON Schema、离线校验与合成样例。网页仍用于本地环境检查。知识抽取、图谱展示与实验分析尚未实现。运行本版本无需模型密钥或课程资料。
 
 ## Windows 快速启动
 
@@ -18,6 +18,7 @@
 ## 工程入口
 
 - [安装、配置、调试与测试](system/README.md)
+- [数据契约、公开接口和样例验证](system/docs/DATA_CONTRACTS.md)
 - [开发阶段与验收](system/docs/DEVELOPMENT_PLAN.md)
 - [模块职责与数据流](system/docs/ARCHITECTURE.md)
 - [旧版复用记录](system/docs/MVP_MIGRATION.md)

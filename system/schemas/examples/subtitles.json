@@ -1,0 +1,89 @@
+[
+  {
+    "schema_version": "1.0",
+    "course_id": "ds",
+    "asset_id": "asset:ds:subtitle",
+    "record_type": "Asset",
+    "asset_kind": "sub",
+    "local_path": "synthetic.srt",
+    "content_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+    "available": true,
+    "media_type": "application/x-subrip",
+    "parent_asset_id": null,
+    "page_no": null
+  },
+  {
+    "schema_version": "1.0",
+    "course_id": "ds",
+    "asset_id": "asset:ds:subtitle",
+    "record_type": "Chunk",
+    "chunk_id": "chunk:ds:lesson",
+    "dataset_version": "test-v1",
+    "source_kind": "sub",
+    "text": "甲与乙同",
+    "chapter_ids": [
+      "chapter:ds:1"
+    ],
+    "source_spans": [
+      {
+        "entry_id": "01",
+        "start_ms": 1000,
+        "end_ms": 1500,
+        "start": 0,
+        "end": 2,
+        "original_text": "甲与"
+      },
+      {
+        "entry_id": "02",
+        "start_ms": 1500,
+        "end_ms": 2300,
+        "start": 0,
+        "end": 2,
+        "original_text": "乙同"
+      }
+    ]
+  },
+  {
+    "schema_version": "1.0",
+    "course_id": "ds",
+    "asset_id": "asset:ds:subtitle",
+    "record_type": "Evidence",
+    "evidence_id": "evidence:ds:1",
+    "chunk_id": "chunk:ds:lesson",
+    "quote": "甲与乙同",
+    "original_spans": [
+      {
+        "entry_id": "01",
+        "start_ms": 1000,
+        "end_ms": 1500,
+        "start": 0,
+        "end": 2
+      },
+      {
+        "entry_id": "02",
+        "start_ms": 1500,
+        "end_ms": 2300,
+        "start": 0,
+        "end": 2
+      }
+    ],
+    "page_refs": [],
+    "time_refs": [
+      {
+        "entry_id": "01",
+        "start_ms": 1000,
+        "end_ms": 1500
+      },
+      {
+        "entry_id": "02",
+        "start_ms": 1500,
+        "end_ms": 2300
+      }
+    ],
+    "locator_method": "exact",
+    "locator_version": "v1",
+    "score": null,
+    "valid": true,
+    "invalid_reason": null
+  }
+]

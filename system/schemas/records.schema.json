@@ -1,0 +1,3011 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Answer": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "course_id": {
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "title": "Course Id",
+          "type": "string"
+        },
+        "record_type": {
+          "const": "Answer",
+          "title": "Record Type",
+          "type": "string"
+        },
+        "question_id": {
+          "pattern": "^question:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Question Id",
+          "type": "string"
+        },
+        "release_id": {
+          "pattern": "^release:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Release Id",
+          "type": "string"
+        },
+        "snapshot_id": {
+          "pattern": "^snapshot:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Snapshot Id",
+          "type": "string"
+        },
+        "concept_context": {
+          "items": {
+            "pattern": "^concept:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "title": "Concept Context",
+          "type": "array"
+        },
+        "validation_status": {
+          "enum": [
+            "verified",
+            "partial",
+            "fallback"
+          ],
+          "title": "Validation Status",
+          "type": "string"
+        },
+        "fallback_reason": {
+          "anyOf": [
+            {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Fallback Reason"
+        },
+        "answer_text": {
+          "title": "Answer Text",
+          "type": "string"
+        },
+        "evidence_ids": {
+          "items": {
+            "pattern": "^evidence:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "model_config": {
+          "pattern": "\\S",
+          "title": "Model Config",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "course_id",
+        "record_type",
+        "question_id",
+        "release_id",
+        "snapshot_id",
+        "concept_context",
+        "validation_status",
+        "fallback_reason",
+        "answer_text",
+        "evidence_ids",
+        "model_config"
+      ],
+      "title": "Answer",
+      "type": "object"
+    },
+    "Asset": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "course_id": {
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "title": "Course Id",
+          "type": "string"
+        },
+        "record_type": {
+          "const": "Asset",
+          "title": "Record Type",
+          "type": "string"
+        },
+        "asset_id": {
+          "pattern": "^asset:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Asset Id",
+          "type": "string"
+        },
+        "asset_kind": {
+          "enum": [
+            "ppt",
+            "sub",
+            "video",
+            "preview"
+          ],
+          "title": "Asset Kind",
+          "type": "string"
+        },
+        "parent_asset_id": {
+          "anyOf": [
+            {
+              "pattern": "^asset:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Parent Asset Id"
+        },
+        "page_no": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Page No"
+        },
+        "local_path": {
+          "anyOf": [
+            {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Local Path"
+        },
+        "media_type": {
+          "pattern": "\\S",
+          "title": "Media Type",
+          "type": "string"
+        },
+        "content_hash": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Content Hash"
+        },
+        "available": {
+          "title": "Available",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "schema_version",
+        "course_id",
+        "record_type",
+        "asset_id",
+        "asset_kind",
+        "parent_asset_id",
+        "page_no",
+        "local_path",
+        "media_type",
+        "content_hash",
+        "available"
+      ],
+      "title": "Asset",
+      "type": "object"
+    },
+    "Attempt": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "course_id": {
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "title": "Course Id",
+          "type": "string"
+        },
+        "record_type": {
+          "const": "Attempt",
+          "title": "Record Type",
+          "type": "string"
+        },
+        "attempt_id": {
+          "pattern": "^attempt:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Attempt Id",
+          "type": "string"
+        },
+        "request_id": {
+          "pattern": "^request:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "provider_request_id": {
+          "anyOf": [
+            {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Provider Request Id"
+        },
+        "started_at": {
+          "format": "date-time",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|[+-]\\d\\d:\\d\\d)$",
+          "title": "Started At",
+          "type": "string"
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|[+-]\\d\\d:\\d\\d)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Finished At"
+        },
+        "usage": {
+          "$ref": "#/$defs/Usage"
+        },
+        "response_ref": {
+          "anyOf": [
+            {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Response Ref"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Error"
+        },
+        "cache_hit": {
+          "title": "Cache Hit",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "schema_version",
+        "course_id",
+        "record_type",
+        "attempt_id",
+        "request_id",
+        "provider_request_id",
+        "started_at",
+        "finished_at",
+        "usage",
+        "response_ref",
+        "error",
+        "cache_hit"
+      ],
+      "title": "Attempt",
+      "type": "object"
+    },
+    "Calibration": {
+      "additionalProperties": false,
+      "properties": {
+        "start_ms": {
+          "minimum": 0,
+          "title": "Start Ms",
+          "type": "integer"
+        },
+        "end_ms": {
+          "exclusiveMinimum": 0,
+          "title": "End Ms",
+          "type": "integer"
+        },
+        "offset_ms": {
+          "title": "Offset Ms",
+          "type": "integer"
+        },
+        "verified": {
+          "title": "Verified",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "start_ms",
+        "end_ms",
+        "offset_ms",
+        "verified"
+      ],
+      "title": "Calibration",
+      "type": "object"
+    },
+    "CandidateScore": {
+      "additionalProperties": false,
+      "properties": {
+        "left": {
+          "pattern": "^mention:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Left",
+          "type": "string"
+        },
+        "right": {
+          "pattern": "^mention:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Right",
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "dictionary",
+            "character",
+            "embedding"
+          ],
+          "title": "Method",
+          "type": "string"
+        },
+        "score": {
+          "maximum": 1,
+          "minimum": -1,
+          "title": "Score",
+          "type": "number"
+        }
+      },
+      "required": [
+        "left",
+        "right",
+        "method",
+        "score"
+      ],
+      "title": "CandidateScore",
+      "type": "object"
+    },
+    "Checkpoint": {
+      "additionalProperties": false,
+      "properties": {
+        "subtitle_ms": {
+          "minimum": 0,
+          "title": "Subtitle Ms",
+          "type": "integer"
+        },
+        "video_ms": {
+          "minimum": 0,
+          "title": "Video Ms",
+          "type": "integer"
+        },
+        "error_ms": {
+          "title": "Error Ms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "subtitle_ms",
+        "video_ms",
+        "error_ms"
+      ],
+      "title": "Checkpoint",
+      "type": "object"
+    },
+    "Chunk": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "course_id": {
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "title": "Course Id",
+          "type": "string"
+        },
+        "record_type": {
+          "const": "Chunk",
+          "title": "Record Type",
+          "type": "string"
+        },
+        "chunk_id": {
+          "pattern": "^chunk:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Chunk Id",
+          "type": "string"
+        },
+        "asset_id": {
+          "pattern": "^asset:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Asset Id",
+          "type": "string"
+        },
+        "dataset_version": {
+          "pattern": "\\S",
+          "title": "Dataset Version",
+          "type": "string"
+        },
+        "source_kind": {
+          "enum": [
+            "ppt",
+            "sub"
+          ],
+          "title": "Source Kind",
+          "type": "string"
+        },
+        "text": {
+          "pattern": "\\S",
+          "title": "Text",
+          "type": "string"
+        },
+        "source_spans": {
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/PageExcerpt"
+              },
+              {
+                "$ref": "#/$defs/SubtitleExcerpt"
+              }
+            ]
+          },
+          "minItems": 1,
+          "title": "Source Spans",
+          "type": "array"
+        },
+        "chapter_ids": {
+          "items": {
+            "pattern": "^chapter:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "title": "Chapter Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "schema_version",
+        "course_id",
+        "record_type",
+        "chunk_id",
+        "asset_id",
+        "dataset_version",
+        "source_kind",
+        "text",
+        "source_spans",
+        "chapter_ids"
+      ],
+      "title": "Chunk",
+      "type": "object"
+    },
+    "Comparison": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "course_id": {
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "title": "Course Id",
+          "type": "string"
+        },
+        "record_type": {
+          "const": "Comparison",
+          "title": "Record Type",
+          "type": "string"
+        },
+        "comparison_id": {
+          "pattern": "^comparison:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Comparison Id",
+          "type": "string"
+        },
+        "scope_id": {
+          "pattern": "^scope:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Scope Id",
+          "type": "string"
+        },
+        "ppt_snapshot_id": {
+          "pattern": "^snapshot:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Ppt Snapshot Id",
+          "type": "string"
+        },
+        "subtitle_snapshot_id": {
+          "pattern": "^snapshot:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Subtitle Snapshot Id",
+          "type": "string"
+        },
+        "mapping_version": {
+          "pattern": "^mapping:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Mapping Version",
+          "type": "string"
+        },
+        "raw_diff": {
+          "items": {
+            "pattern": "^relation:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "title": "Raw Diff",
+          "type": "array"
+        },
+        "metrics": {
+          "patternProperties": {
+            "\\S": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "title": "Metrics",
+          "type": "object"
+        },
+        "created_at": {
+          "format": "date-time",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|[+-]\\d\\d:\\d\\d)$",
+          "title": "Created At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "course_id",
+        "record_type",
+        "comparison_id",
+        "scope_id",
+        "ppt_snapshot_id",
+        "subtitle_snapshot_id",
+        "mapping_version",
+        "raw_diff",
+        "metrics",
+        "created_at"
+      ],
+      "title": "Comparison",
+      "type": "object"
+    },
+    "Concept": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "course_id": {
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "title": "Course Id",
+          "type": "string"
+        },
+        "record_type": {
+          "const": "Concept",
+          "title": "Record Type",
+          "type": "string"
+        },
+        "concept_id": {
+          "pattern": "^concept:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Concept Id",
+          "type": "string"
+        },
+        "canonical_name": {
+          "pattern": "\\S",
+          "title": "Canonical Name",
+          "type": "string"
+        },
+        "aliases": {
+          "items": {
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "title": "Aliases",
+          "type": "array"
+        },
+        "mentions": {
+          "items": {
+            "pattern": "^mention:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "title": "Mentions",
+          "type": "array"
+        },
+        "chapter_assignments": {
+          "items": {
+            "pattern": "^chapter:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "title": "Chapter Assignments",
+          "type": "array"
+        },
+        "present_in_runs": {
+          "items": {
+            "pattern": "^run:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "title": "Present In Runs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "schema_version",
+        "course_id",
+        "record_type",
+        "concept_id",
+        "canonical_name",
+        "aliases",
+        "mentions",
+        "chapter_assignments",
+        "present_in_runs"
+      ],
+      "title": "Concept",
+      "type": "object"
+    },
+    "Coverage": {
+      "additionalProperties": false,
+      "properties": {
+        "ppt": {
+          "enum": [
+            "complete",
+            "partial",
+            "unknown",
+            "failed"
+          ],
+          "title": "Ppt",
+          "type": "string"
+        },
+        "sub": {
+          "enum": [
+            "complete",
+            "partial",
+            "unknown",
+            "failed"
+          ],
+          "title": "Sub",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ppt",
+        "sub"
+      ],
+      "title": "Coverage",
+      "type": "object"
+    },
+    "Decision": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "course_id": {
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "title": "Course Id",
+          "type": "string"
+        },
+        "record_type": {
+          "const": "Decision",
+          "title": "Record Type",
+          "type": "string"
+        },
+        "decision_id": {
+          "pattern": "^decision:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Decision Id",
+          "type": "string"
+        },
+        "stage": {
+          "enum": [
+            "extraction",
+            "synonym",
+            "explanation",
+            "relation",
+            "fact",
+            "x01",
+            "answer_generation",
+            "answer_validation"
+          ],
+          "title": "Stage",
+          "type": "string"
+        },
+        "scope_id": {
+          "pattern": "^scope:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Scope Id",
+          "type": "string"
+        },
+        "target_id": {
+          "pattern": "\\S",
+          "title": "Target Id",
+          "type": "string"
+        },
+        "input_refs": {
+          "items": {
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "title": "Input Refs",
+          "type": "array"
+        },
+        "evidence_hash": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Evidence Hash",
+          "type": "string"
+        },
+        "policy_version": {
+          "pattern": "\\S",
+          "title": "Policy Version",
+          "type": "string"
+        },
+        "request_ids": {
+          "items": {
+            "pattern": "^request:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "title": "Request Ids",
+          "type": "array"
+        },
+        "votes": {
+          "items": {
+            "$ref": "#/$defs/Vote"
+          },
+          "title": "Votes",
+          "type": "array"
+        },
+        "verdict": {
+          "anyOf": [
+            {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Verdict"
+        },
+        "reason": {
+          "pattern": "\\S",
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "course_id",
+        "record_type",
+        "decision_id",
+        "stage",
+        "scope_id",
+        "target_id",
+        "input_refs",
+        "evidence_hash",
+        "policy_version",
+        "request_ids",
+        "votes",
+        "verdict",
+        "reason"
+      ],
+      "title": "Decision",
+      "type": "object"
+    },
+    "Demonstration": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "course_id": {
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "title": "Course Id",
+          "type": "string"
+        },
+        "record_type": {
+          "const": "Demonstration",
+          "title": "Record Type",
+          "type": "string"
+        },
+        "demo_id": {
+          "pattern": "^demo:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Demo Id",
+          "type": "string"
+        },
+        "rule_evidence_ids": {
+          "items": {
+            "pattern": "^evidence:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "title": "Rule Evidence Ids",
+          "type": "array"
+        },
+        "input": {
+          "$ref": "#/$defs/JsonValue"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Steps",
+          "type": "array"
+        },
+        "expected": {
+          "$ref": "#/$defs/JsonValue"
+        },
+        "verifier_version": {
+          "pattern": "\\S",
+          "title": "Verifier Version",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "verified",
+            "failed"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "course_id",
+        "record_type",
+        "demo_id",
+        "rule_evidence_ids",
+        "input",
+        "steps",
+        "expected",
+        "verifier_version",
+        "status"
+      ],
+      "title": "Demonstration",
+      "type": "object"
+    },
+    "Evidence": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "course_id": {
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "title": "Course Id",
+          "type": "string"
+        },
+        "record_type": {
+          "const": "Evidence",
+          "title": "Record Type",
+          "type": "string"
+        },
+        "evidence_id": {
+          "pattern": "^evidence:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Evidence Id",
+          "type": "string"
+        },
+        "asset_id": {
+          "pattern": "^asset:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Asset Id",
+          "type": "string"
+        },
+        "chunk_id": {
+          "pattern": "^chunk:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Chunk Id",
+          "type": "string"
+        },
+        "quote": {
+          "title": "Quote",
+          "type": "string"
+        },
+        "original_spans": {
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/PageSpan"
+              },
+              {
+                "$ref": "#/$defs/SubtitleSpan"
+              }
+            ]
+          },
+          "title": "Original Spans",
+          "type": "array"
+        },
+        "page_refs": {
+          "items": {
+            "exclusiveMinimum": 0,
+            "type": "integer"
+          },
+          "title": "Page Refs",
+          "type": "array"
+        },
+        "time_refs": {
+          "items": {
+            "$ref": "#/$defs/TimeRef"
+          },
+          "title": "Time Refs",
+          "type": "array"
+        },
+        "locator_method": {
+          "enum": [
+            "exact",
+            "normalized",
+            "fuzzy",
+            "page_scope",
+            "seg_scope"
+          ],
+          "title": "Locator Method",
+          "type": "string"
+        },
+        "score": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Score"
+        },
+        "locator_version": {
+          "pattern": "\\S",
+          "title": "Locator Version",
+          "type": "string"
+        },
+        "valid": {
+          "title": "Valid",
+          "type": "boolean"
+        },
+        "invalid_reason": {
+          "anyOf": [
+            {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Invalid Reason"
+        }
+      },
+      "required": [
+        "schema_version",
+        "course_id",
+        "record_type",
+        "evidence_id",
+        "asset_id",
+        "chunk_id",
+        "quote",
+        "original_spans",
+        "page_refs",
+        "time_refs",
+        "locator_method",
+        "score",
+        "locator_version",
+        "valid",
+        "invalid_reason"
+      ],
+      "title": "Evidence",
+      "type": "object"
+    },
+    "Exclusion": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_id": {
+          "pattern": "^asset:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Asset Id",
+          "type": "string"
+        },
+        "span": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PageSpan"
+            },
+            {
+              "$ref": "#/$defs/SubtitleSpan"
+            }
+          ],
+          "title": "Span"
+        },
+        "reason": {
+          "pattern": "\\S",
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "asset_id",
+        "span",
+        "reason"
+      ],
+      "title": "Exclusion",
+      "type": "object"
+    },
+    "FactBlock": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "course_id": {
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "title": "Course Id",
+          "type": "string"
+        },
+        "record_type": {
+          "const": "FactBlock",
+          "title": "Record Type",
+          "type": "string"
+        },
+        "block_id": {
+          "pattern": "^block:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Block Id",
+          "type": "string"
+        },
+        "concept_id": {
+          "pattern": "^concept:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Concept Id",
+          "type": "string"
+        },
+        "source_snapshot_id": {
+          "pattern": "^snapshot:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Source Snapshot Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "quote",
+            "fact",
+            "demo"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "text": {
+          "pattern": "\\S",
+          "title": "Text",
+          "type": "string"
+        },
+        "conditions": {
+          "items": {
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "title": "Conditions",
+          "type": "array"
+        },
+        "evidence_ids": {
+          "items": {
+            "pattern": "^evidence:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "decision_ids": {
+          "items": {
+            "pattern": "^decision:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "title": "Decision Ids",
+          "type": "array"
+        },
+        "demo_id": {
+          "anyOf": [
+            {
+              "pattern": "^demo:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Demo Id"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "verified",
+            "rejected",
+            "failed"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "course_id",
+        "record_type",
+        "block_id",
+        "concept_id",
+        "source_snapshot_id",
+        "kind",
+        "text",
+        "conditions",
+        "evidence_ids",
+        "decision_ids",
+        "demo_id",
+        "status"
+      ],
+      "title": "FactBlock",
+      "type": "object"
+    },
+    "JsonValue": {},
+    "LearningCard": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "course_id": {
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "title": "Course Id",
+          "type": "string"
+        },
+        "record_type": {
+          "const": "LearningCard",
+          "title": "Record Type",
+          "type": "string"
+        },
+        "snapshot_id": {
+          "pattern": "^snapshot:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Snapshot Id",
+          "type": "string"
+        },
+        "concept_id": {
+          "pattern": "^concept:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Concept Id",
+          "type": "string"
+        },
+        "kind": {
+          "pattern": "\\S",
+          "title": "Kind",
+          "type": "string"
+        },
+        "summary_block_id": {
+          "pattern": "^block:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Summary Block Id",
+          "type": "string"
+        },
+        "blocks": {
+          "items": {
+            "pattern": "^block:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "title": "Blocks",
+          "type": "array"
+        },
+        "ranking_inputs": {
+          "patternProperties": {
+            "^relation:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$": {
+              "type": "number"
+            }
+          },
+          "title": "Ranking Inputs",
+          "type": "object"
+        },
+        "missing_fields": {
+          "items": {
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "title": "Missing Fields",
+          "type": "array"
+        }
+      },
+      "required": [
+        "schema_version",
+        "course_id",
+        "record_type",
+        "snapshot_id",
+        "concept_id",
+        "kind",
+        "summary_block_id",
+        "blocks",
+        "ranking_inputs",
+        "missing_fields"
+      ],
+      "title": "LearningCard",
+      "type": "object"
+    },
+    "LectureMap": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "course_id": {
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "title": "Course Id",
+          "type": "string"
+        },
+        "record_type": {
+          "const": "LectureMap",
+          "title": "Record Type",
+          "type": "string"
+        },
+        "lecture_id": {
+          "pattern": "^lecture:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Lecture Id",
+          "type": "string"
+        },
+        "asset_ids": {
+          "items": {
+            "pattern": "^asset:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "title": "Asset Ids",
+          "type": "array"
+        },
+        "segments": {
+          "items": {
+            "$ref": "#/$defs/Segment"
+          },
+          "title": "Segments",
+          "type": "array"
+        },
+        "page_ranges": {
+          "items": {
+            "$ref": "#/$defs/PageRange"
+          },
+          "title": "Page Ranges",
+          "type": "array"
+        },
+        "basis": {
+          "pattern": "\\S",
+          "title": "Basis",
+          "type": "string"
+        },
+        "coverage_status": {
+          "enum": [
+            "complete",
+            "partial",
+            "unknown",
+            "failed"
+          ],
+          "title": "Coverage Status",
+          "type": "string"
+        },
+        "video_asset_id": {
+          "anyOf": [
+            {
+              "pattern": "^asset:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Video Asset Id"
+        },
+        "calibration_segments": {
+          "items": {
+            "$ref": "#/$defs/Calibration"
+          },
+          "title": "Calibration Segments",
+          "type": "array"
+        },
+        "checkpoints": {
+          "items": {
+            "$ref": "#/$defs/Checkpoint"
+          },
+          "title": "Checkpoints",
+          "type": "array"
+        }
+      },
+      "required": [
+        "schema_version",
+        "course_id",
+        "record_type",
+        "lecture_id",
+        "asset_ids",
+        "segments",
+        "page_ranges",
+        "basis",
+        "coverage_status",
+        "video_asset_id",
+        "calibration_segments",
+        "checkpoints"
+      ],
+      "title": "LectureMap",
+      "type": "object"
+    },
+    "Mapping": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "course_id": {
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "title": "Course Id",
+          "type": "string"
+        },
+        "record_type": {
+          "const": "Mapping",
+          "title": "Record Type",
+          "type": "string"
+        },
+        "mapping_version": {
+          "pattern": "^mapping:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Mapping Version",
+          "type": "string"
+        },
+        "candidate_scores": {
+          "items": {
+            "$ref": "#/$defs/CandidateScore"
+          },
+          "title": "Candidate Scores",
+          "type": "array"
+        },
+        "decisions": {
+          "items": {
+            "pattern": "^decision:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "title": "Decisions",
+          "type": "array"
+        },
+        "redirects": {
+          "patternProperties": {
+            "^concept:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$": {
+              "pattern": "^concept:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+              "type": "string"
+            }
+          },
+          "title": "Redirects",
+          "type": "object"
+        },
+        "encoder_revision": {
+          "pattern": "\\S",
+          "title": "Encoder Revision",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "course_id",
+        "record_type",
+        "mapping_version",
+        "candidate_scores",
+        "decisions",
+        "redirects",
+        "encoder_revision"
+      ],
+      "title": "Mapping",
+      "type": "object"
+    },
+    "Mention": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "course_id": {
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "title": "Course Id",
+          "type": "string"
+        },
+        "record_type": {
+          "const": "Mention",
+          "title": "Record Type",
+          "type": "string"
+        },
+        "mention_id": {
+          "pattern": "^mention:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Mention Id",
+          "type": "string"
+        },
+        "run_id": {
+          "pattern": "^run:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "chunk_id": {
+          "pattern": "^chunk:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Chunk Id",
+          "type": "string"
+        },
+        "raw_name": {
+          "pattern": "\\S",
+          "title": "Raw Name",
+          "type": "string"
+        },
+        "context": {
+          "pattern": "\\S",
+          "title": "Context",
+          "type": "string"
+        },
+        "spans": {
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/PageSpan"
+              },
+              {
+                "$ref": "#/$defs/SubtitleSpan"
+              }
+            ]
+          },
+          "minItems": 1,
+          "title": "Spans",
+          "type": "array"
+        },
+        "concept_id": {
+          "anyOf": [
+            {
+              "pattern": "^concept:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Concept Id"
+        }
+      },
+      "required": [
+        "schema_version",
+        "course_id",
+        "record_type",
+        "mention_id",
+        "run_id",
+        "chunk_id",
+        "raw_name",
+        "context",
+        "spans",
+        "concept_id"
+      ],
+      "title": "Mention",
+      "type": "object"
+    },
+    "PageExcerpt": {
+      "additionalProperties": false,
+      "properties": {
+        "start": {
+          "minimum": 0,
+          "title": "Start",
+          "type": "integer"
+        },
+        "end": {
+          "exclusiveMinimum": 0,
+          "title": "End",
+          "type": "integer"
+        },
+        "page_no": {
+          "exclusiveMinimum": 0,
+          "title": "Page No",
+          "type": "integer"
+        },
+        "original_text": {
+          "title": "Original Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "page_no",
+        "original_text"
+      ],
+      "title": "PageExcerpt",
+      "type": "object"
+    },
+    "PageRange": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_id": {
+          "pattern": "^asset:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Asset Id",
+          "type": "string"
+        },
+        "first": {
+          "exclusiveMinimum": 0,
+          "title": "First",
+          "type": "integer"
+        },
+        "last": {
+          "exclusiveMinimum": 0,
+          "title": "Last",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "asset_id",
+        "first",
+        "last"
+      ],
+      "title": "PageRange",
+      "type": "object"
+    },
+    "PageSpan": {
+      "additionalProperties": false,
+      "properties": {
+        "start": {
+          "minimum": 0,
+          "title": "Start",
+          "type": "integer"
+        },
+        "end": {
+          "exclusiveMinimum": 0,
+          "title": "End",
+          "type": "integer"
+        },
+        "page_no": {
+          "exclusiveMinimum": 0,
+          "title": "Page No",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "page_no"
+      ],
+      "title": "PageSpan",
+      "type": "object"
+    },
+    "Provenance": {
+      "additionalProperties": false,
+      "properties": {
+        "object_id": {
+          "anyOf": [
+            {
+              "pattern": "^concept:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+              "type": "string"
+            },
+            {
+              "pattern": "^relation:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+              "type": "string"
+            }
+          ],
+          "title": "Object Id"
+        },
+        "sources": {
+          "items": {
+            "$ref": "#/$defs/SourceTrace"
+          },
+          "minItems": 1,
+          "title": "Sources",
+          "type": "array"
+        }
+      },
+      "required": [
+        "object_id",
+        "sources"
+      ],
+      "title": "Provenance",
+      "type": "object"
+    },
+    "Relation": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "course_id": {
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "title": "Course Id",
+          "type": "string"
+        },
+        "record_type": {
+          "const": "Relation",
+          "title": "Record Type",
+          "type": "string"
+        },
+        "relation_id": {
+          "pattern": "^relation:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Relation Id",
+          "type": "string"
+        },
+        "head_id": {
+          "pattern": "^concept:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Head Id",
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "contains",
+            "prerequisite",
+            "contrasts",
+            "applied_in"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "tail_id": {
+          "pattern": "^concept:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Tail Id",
+          "type": "string"
+        },
+        "source_kind": {
+          "enum": [
+            "ppt",
+            "sub"
+          ],
+          "title": "Source Kind",
+          "type": "string"
+        },
+        "conditions": {
+          "items": {
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "title": "Conditions",
+          "type": "array"
+        },
+        "occurrence_chapters": {
+          "items": {
+            "pattern": "^chapter:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "title": "Occurrence Chapters",
+          "type": "array"
+        },
+        "evidence_ids": {
+          "items": {
+            "pattern": "^evidence:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "decision_ids": {
+          "items": {
+            "pattern": "^decision:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "title": "Decision Ids",
+          "type": "array"
+        },
+        "present_in_runs": {
+          "items": {
+            "pattern": "^run:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "maxItems": 3,
+          "title": "Present In Runs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "schema_version",
+        "course_id",
+        "record_type",
+        "relation_id",
+        "head_id",
+        "type",
+        "tail_id",
+        "source_kind",
+        "conditions",
+        "occurrence_chapters",
+        "evidence_ids",
+        "decision_ids",
+        "present_in_runs"
+      ],
+      "title": "Relation",
+      "type": "object"
+    },
+    "Release": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "course_id": {
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "title": "Course Id",
+          "type": "string"
+        },
+        "record_type": {
+          "const": "Release",
+          "title": "Record Type",
+          "type": "string"
+        },
+        "release_id": {
+          "pattern": "^release:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Release Id",
+          "type": "string"
+        },
+        "purpose": {
+          "enum": [
+            "trial",
+            "learning",
+            "experiment"
+          ],
+          "title": "Purpose",
+          "type": "string"
+        },
+        "scope_id": {
+          "pattern": "^scope:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Scope Id",
+          "type": "string"
+        },
+        "snapshot_ids": {
+          "items": {
+            "pattern": "^snapshot:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "title": "Snapshot Ids",
+          "type": "array"
+        },
+        "comparison_ids": {
+          "items": {
+            "pattern": "^comparison:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "title": "Comparison Ids",
+          "type": "array"
+        },
+        "review_ids": {
+          "items": {
+            "pattern": "^review:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "title": "Review Ids",
+          "type": "array"
+        },
+        "asset_ids": {
+          "items": {
+            "pattern": "^asset:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "title": "Asset Ids",
+          "type": "array"
+        },
+        "coverage": {
+          "$ref": "#/$defs/Coverage"
+        },
+        "comparison_unavailable_reason": {
+          "anyOf": [
+            {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Comparison Unavailable Reason"
+        },
+        "created_at": {
+          "format": "date-time",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|[+-]\\d\\d:\\d\\d)$",
+          "title": "Created At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "course_id",
+        "record_type",
+        "release_id",
+        "purpose",
+        "scope_id",
+        "snapshot_ids",
+        "comparison_ids",
+        "review_ids",
+        "asset_ids",
+        "coverage",
+        "comparison_unavailable_reason",
+        "created_at"
+      ],
+      "title": "Release",
+      "type": "object"
+    },
+    "Request": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "course_id": {
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "title": "Course Id",
+          "type": "string"
+        },
+        "record_type": {
+          "const": "Request",
+          "title": "Record Type",
+          "type": "string"
+        },
+        "request_id": {
+          "pattern": "^request:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "stage": {
+          "enum": [
+            "extraction",
+            "synonym",
+            "explanation",
+            "relation",
+            "fact",
+            "x01",
+            "answer_generation",
+            "answer_validation"
+          ],
+          "title": "Stage",
+          "type": "string"
+        },
+        "object_key": {
+          "pattern": "\\S",
+          "title": "Object Key",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "pattern": "^run:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Run Id"
+        },
+        "decision_id": {
+          "anyOf": [
+            {
+              "pattern": "^decision:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Decision Id"
+        },
+        "vote_no": {
+          "maximum": 3,
+          "minimum": 1,
+          "title": "Vote No",
+          "type": "integer"
+        },
+        "input_hash": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Input Hash",
+          "type": "string"
+        },
+        "config_hash": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Config Hash",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "running",
+            "complete",
+            "failed",
+            "incomplete",
+            "cancelled"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "accepted_attempt_id": {
+          "anyOf": [
+            {
+              "pattern": "^attempt:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Accepted Attempt Id"
+        }
+      },
+      "required": [
+        "schema_version",
+        "course_id",
+        "record_type",
+        "request_id",
+        "stage",
+        "object_key",
+        "run_id",
+        "decision_id",
+        "vote_no",
+        "input_hash",
+        "config_hash",
+        "status",
+        "accepted_attempt_id"
+      ],
+      "title": "Request",
+      "type": "object"
+    },
+    "Review": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "course_id": {
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "title": "Course Id",
+          "type": "string"
+        },
+        "record_type": {
+          "const": "Review",
+          "title": "Record Type",
+          "type": "string"
+        },
+        "review_id": {
+          "pattern": "^review:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Review Id",
+          "type": "string"
+        },
+        "comparison_id": {
+          "pattern": "^comparison:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Comparison Id",
+          "type": "string"
+        },
+        "candidate_id": {
+          "pattern": "^relation:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Candidate Id",
+          "type": "string"
+        },
+        "decision_id": {
+          "anyOf": [
+            {
+              "pattern": "^decision:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Decision Id"
+        },
+        "page_ids": {
+          "items": {
+            "pattern": "^asset:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "title": "Page Ids",
+          "type": "array"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "complete",
+            "failed"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "verdict": {
+          "anyOf": [
+            {
+              "enum": [
+                "ppt_support_found",
+                "ppt_support_not_found",
+                "insufficient_evidence"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Verdict"
+        },
+        "reason": {
+          "pattern": "\\S",
+          "title": "Reason",
+          "type": "string"
+        },
+        "quotes": {
+          "items": {
+            "pattern": "^evidence:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "title": "Quotes",
+          "type": "array"
+        },
+        "vote_counts": {
+          "patternProperties": {
+            "\\S": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "title": "Vote Counts",
+          "type": "object"
+        },
+        "model": {
+          "pattern": "\\S",
+          "title": "Model",
+          "type": "string"
+        },
+        "config_hash": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Config Hash",
+          "type": "string"
+        },
+        "query_terms": {
+          "items": {
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "title": "Query Terms",
+          "type": "array"
+        },
+        "searched_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|[+-]\\d\\d:\\d\\d)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Searched At"
+        }
+      },
+      "required": [
+        "schema_version",
+        "course_id",
+        "record_type",
+        "review_id",
+        "comparison_id",
+        "candidate_id",
+        "decision_id",
+        "page_ids",
+        "status",
+        "verdict",
+        "reason",
+        "quotes",
+        "vote_counts",
+        "model",
+        "config_hash",
+        "query_terms",
+        "searched_at"
+      ],
+      "title": "Review",
+      "type": "object"
+    },
+    "Run": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "course_id": {
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "title": "Course Id",
+          "type": "string"
+        },
+        "record_type": {
+          "const": "Run",
+          "title": "Record Type",
+          "type": "string"
+        },
+        "run_id": {
+          "pattern": "^run:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "experiment_id": {
+          "pattern": "^experiment:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Experiment Id",
+          "type": "string"
+        },
+        "group_no": {
+          "exclusiveMinimum": 0,
+          "title": "Group No",
+          "type": "integer"
+        },
+        "scope_id": {
+          "pattern": "^scope:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Scope Id",
+          "type": "string"
+        },
+        "dataset_version": {
+          "pattern": "\\S",
+          "title": "Dataset Version",
+          "type": "string"
+        },
+        "replicate_no": {
+          "maximum": 3,
+          "minimum": 1,
+          "title": "Replicate No",
+          "type": "integer"
+        },
+        "source_kind": {
+          "enum": [
+            "ppt",
+            "sub"
+          ],
+          "title": "Source Kind",
+          "type": "string"
+        },
+        "config_hash": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Config Hash",
+          "type": "string"
+        },
+        "prompt_hash": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Prompt Hash",
+          "type": "string"
+        },
+        "model": {
+          "pattern": "\\S",
+          "title": "Model",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "running",
+            "complete",
+            "failed",
+            "incomplete",
+            "cancelled"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "started_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|[+-]\\d\\d:\\d\\d)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Started At"
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|[+-]\\d\\d:\\d\\d)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Finished At"
+        },
+        "token_usage": {
+          "$ref": "#/$defs/Usage"
+        },
+        "request_attempts": {
+          "minimum": 0,
+          "title": "Request Attempts",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "schema_version",
+        "course_id",
+        "record_type",
+        "run_id",
+        "experiment_id",
+        "group_no",
+        "scope_id",
+        "dataset_version",
+        "replicate_no",
+        "source_kind",
+        "config_hash",
+        "prompt_hash",
+        "model",
+        "status",
+        "started_at",
+        "finished_at",
+        "token_usage",
+        "request_attempts"
+      ],
+      "title": "Run",
+      "type": "object"
+    },
+    "Scope": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "course_id": {
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "title": "Course Id",
+          "type": "string"
+        },
+        "record_type": {
+          "const": "Scope",
+          "title": "Record Type",
+          "type": "string"
+        },
+        "scope_id": {
+          "pattern": "^scope:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Scope Id",
+          "type": "string"
+        },
+        "purpose": {
+          "enum": [
+            "trial",
+            "learning",
+            "experiment"
+          ],
+          "title": "Purpose",
+          "type": "string"
+        },
+        "segment_ids": {
+          "items": {
+            "pattern": "^segment:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "title": "Segment Ids",
+          "type": "array"
+        },
+        "page_ranges": {
+          "items": {
+            "$ref": "#/$defs/PageRange"
+          },
+          "title": "Page Ranges",
+          "type": "array"
+        },
+        "excluded_spans": {
+          "items": {
+            "$ref": "#/$defs/Exclusion"
+          },
+          "title": "Excluded Spans",
+          "type": "array"
+        },
+        "coverage": {
+          "$ref": "#/$defs/Coverage"
+        },
+        "basis": {
+          "pattern": "\\S",
+          "title": "Basis",
+          "type": "string"
+        },
+        "manifest_hash": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Manifest Hash",
+          "type": "string"
+        },
+        "development_overlap": {
+          "title": "Development Overlap",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "schema_version",
+        "course_id",
+        "record_type",
+        "scope_id",
+        "purpose",
+        "segment_ids",
+        "page_ranges",
+        "excluded_spans",
+        "coverage",
+        "basis",
+        "manifest_hash",
+        "development_overlap"
+      ],
+      "title": "Scope",
+      "type": "object"
+    },
+    "Segment": {
+      "additionalProperties": false,
+      "properties": {
+        "start_ms": {
+          "minimum": 0,
+          "title": "Start Ms",
+          "type": "integer"
+        },
+        "end_ms": {
+          "exclusiveMinimum": 0,
+          "title": "End Ms",
+          "type": "integer"
+        },
+        "segment_id": {
+          "pattern": "^segment:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Segment Id",
+          "type": "string"
+        },
+        "asset_id": {
+          "pattern": "^asset:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Asset Id",
+          "type": "string"
+        },
+        "chapter_ids": {
+          "items": {
+            "pattern": "^chapter:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "title": "Chapter Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "start_ms",
+        "end_ms",
+        "segment_id",
+        "asset_id",
+        "chapter_ids"
+      ],
+      "title": "Segment",
+      "type": "object"
+    },
+    "Snapshot": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "course_id": {
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "title": "Course Id",
+          "type": "string"
+        },
+        "record_type": {
+          "const": "Snapshot",
+          "title": "Record Type",
+          "type": "string"
+        },
+        "snapshot_id": {
+          "pattern": "^snapshot:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Snapshot Id",
+          "type": "string"
+        },
+        "source_kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "ppt",
+                "sub"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Source Kind"
+        },
+        "chapter_ids": {
+          "items": {
+            "pattern": "^chapter:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "title": "Chapter Ids",
+          "type": "array"
+        },
+        "snapshot_type": {
+          "enum": [
+            "source",
+            "merged"
+          ],
+          "title": "Snapshot Type",
+          "type": "string"
+        },
+        "stage": {
+          "enum": [
+            "raw",
+            "stable",
+            "located",
+            "verified",
+            "final"
+          ],
+          "title": "Stage",
+          "type": "string"
+        },
+        "scope_id": {
+          "pattern": "^scope:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Scope Id",
+          "type": "string"
+        },
+        "dataset_version": {
+          "pattern": "\\S",
+          "title": "Dataset Version",
+          "type": "string"
+        },
+        "run_ids": {
+          "items": {
+            "pattern": "^run:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "title": "Run Ids",
+          "type": "array"
+        },
+        "input_snapshot_ids": {
+          "items": {
+            "pattern": "^snapshot:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "title": "Input Snapshot Ids",
+          "type": "array"
+        },
+        "provenance": {
+          "items": {
+            "$ref": "#/$defs/Provenance"
+          },
+          "title": "Provenance",
+          "type": "array"
+        },
+        "mapping_version": {
+          "pattern": "^mapping:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Mapping Version",
+          "type": "string"
+        },
+        "policy_version": {
+          "pattern": "\\S",
+          "title": "Policy Version",
+          "type": "string"
+        },
+        "config_hash": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Config Hash",
+          "type": "string"
+        },
+        "prompt_hash": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Prompt Hash",
+          "type": "string"
+        },
+        "model": {
+          "pattern": "\\S",
+          "title": "Model",
+          "type": "string"
+        },
+        "layout_version": {
+          "anyOf": [
+            {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Layout Version"
+        },
+        "parent_snapshot_id": {
+          "anyOf": [
+            {
+              "pattern": "^snapshot:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Parent Snapshot Id"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "running",
+            "complete",
+            "failed",
+            "incomplete",
+            "cancelled"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|[+-]\\d\\d:\\d\\d)$",
+          "title": "Created At",
+          "type": "string"
+        },
+        "content_hash": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Content Hash",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "course_id",
+        "record_type",
+        "snapshot_id",
+        "source_kind",
+        "chapter_ids",
+        "snapshot_type",
+        "stage",
+        "scope_id",
+        "dataset_version",
+        "run_ids",
+        "input_snapshot_ids",
+        "mapping_version",
+        "policy_version",
+        "config_hash",
+        "prompt_hash",
+        "model",
+        "layout_version",
+        "parent_snapshot_id",
+        "status",
+        "created_at",
+        "content_hash"
+      ],
+      "title": "Snapshot",
+      "type": "object"
+    },
+    "SourceConcept": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "course_id": {
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "title": "Course Id",
+          "type": "string"
+        },
+        "record_type": {
+          "const": "SourceConcept",
+          "title": "Record Type",
+          "type": "string"
+        },
+        "source_concept_id": {
+          "pattern": "^source_concept:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Source Concept Id",
+          "type": "string"
+        },
+        "concept_id": {
+          "pattern": "^concept:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Concept Id",
+          "type": "string"
+        },
+        "source_kind": {
+          "enum": [
+            "ppt",
+            "sub"
+          ],
+          "title": "Source Kind",
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "explained",
+            "reference"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "explained_runs": {
+          "items": {
+            "pattern": "^run:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "maxItems": 3,
+          "title": "Explained Runs",
+          "type": "array"
+        },
+        "endpoint_runs": {
+          "items": {
+            "pattern": "^run:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "maxItems": 3,
+          "title": "Endpoint Runs",
+          "type": "array"
+        },
+        "evidence_ids": {
+          "items": {
+            "pattern": "^evidence:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "decision_ids": {
+          "items": {
+            "pattern": "^decision:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "title": "Decision Ids",
+          "type": "array"
+        },
+        "naming_basis": {
+          "pattern": "\\S",
+          "title": "Naming Basis",
+          "type": "string"
+        },
+        "mention_chapters": {
+          "items": {
+            "pattern": "^chapter:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "title": "Mention Chapters",
+          "type": "array"
+        }
+      },
+      "required": [
+        "schema_version",
+        "course_id",
+        "record_type",
+        "source_concept_id",
+        "concept_id",
+        "source_kind",
+        "role",
+        "explained_runs",
+        "endpoint_runs",
+        "evidence_ids",
+        "decision_ids",
+        "naming_basis",
+        "mention_chapters"
+      ],
+      "title": "SourceConcept",
+      "type": "object"
+    },
+    "SourceTrace": {
+      "additionalProperties": false,
+      "properties": {
+        "source_snapshot_id": {
+          "pattern": "^snapshot:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Source Snapshot Id",
+          "type": "string"
+        },
+        "source_record_id": {
+          "anyOf": [
+            {
+              "pattern": "^source_concept:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+              "type": "string"
+            },
+            {
+              "pattern": "^relation:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+              "type": "string"
+            }
+          ],
+          "title": "Source Record Id"
+        },
+        "present_in_runs": {
+          "items": {
+            "pattern": "^run:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "maxItems": 3,
+          "minItems": 1,
+          "title": "Present In Runs",
+          "type": "array"
+        },
+        "evidence_ids": {
+          "items": {
+            "pattern": "^evidence:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Evidence Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "source_snapshot_id",
+        "source_record_id",
+        "present_in_runs",
+        "evidence_ids"
+      ],
+      "title": "SourceTrace",
+      "type": "object"
+    },
+    "SubtitleExcerpt": {
+      "additionalProperties": false,
+      "properties": {
+        "entry_id": {
+          "pattern": "\\S",
+          "title": "Entry Id",
+          "type": "string"
+        },
+        "start_ms": {
+          "minimum": 0,
+          "title": "Start Ms",
+          "type": "integer"
+        },
+        "end_ms": {
+          "exclusiveMinimum": 0,
+          "title": "End Ms",
+          "type": "integer"
+        },
+        "start": {
+          "minimum": 0,
+          "title": "Start",
+          "type": "integer"
+        },
+        "end": {
+          "exclusiveMinimum": 0,
+          "title": "End",
+          "type": "integer"
+        },
+        "original_text": {
+          "title": "Original Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "entry_id",
+        "start_ms",
+        "end_ms",
+        "start",
+        "end",
+        "original_text"
+      ],
+      "title": "SubtitleExcerpt",
+      "type": "object"
+    },
+    "SubtitleSpan": {
+      "additionalProperties": false,
+      "properties": {
+        "entry_id": {
+          "pattern": "\\S",
+          "title": "Entry Id",
+          "type": "string"
+        },
+        "start_ms": {
+          "minimum": 0,
+          "title": "Start Ms",
+          "type": "integer"
+        },
+        "end_ms": {
+          "exclusiveMinimum": 0,
+          "title": "End Ms",
+          "type": "integer"
+        },
+        "start": {
+          "minimum": 0,
+          "title": "Start",
+          "type": "integer"
+        },
+        "end": {
+          "exclusiveMinimum": 0,
+          "title": "End",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "entry_id",
+        "start_ms",
+        "end_ms",
+        "start",
+        "end"
+      ],
+      "title": "SubtitleSpan",
+      "type": "object"
+    },
+    "TimeRef": {
+      "additionalProperties": false,
+      "properties": {
+        "entry_id": {
+          "pattern": "\\S",
+          "title": "Entry Id",
+          "type": "string"
+        },
+        "start_ms": {
+          "minimum": 0,
+          "title": "Start Ms",
+          "type": "integer"
+        },
+        "end_ms": {
+          "exclusiveMinimum": 0,
+          "title": "End Ms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "entry_id",
+        "start_ms",
+        "end_ms"
+      ],
+      "title": "TimeRef",
+      "type": "object"
+    },
+    "Usage": {
+      "additionalProperties": false,
+      "properties": {
+        "input_tokens": {
+          "minimum": 0,
+          "title": "Input Tokens",
+          "type": "integer"
+        },
+        "output_tokens": {
+          "minimum": 0,
+          "title": "Output Tokens",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "input_tokens",
+        "output_tokens"
+      ],
+      "title": "Usage",
+      "type": "object"
+    },
+    "Vote": {
+      "additionalProperties": false,
+      "properties": {
+        "request_id": {
+          "pattern": "^request:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "verdict": {
+          "pattern": "\\S",
+          "title": "Verdict",
+          "type": "string"
+        },
+        "evidence_ids": {
+          "items": {
+            "pattern": "^evidence:[a-z][a-z0-9_-]*:[a-zA-Z0-9._-]+$",
+            "type": "string"
+          },
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "reason": {
+          "pattern": "\\S",
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "request_id",
+        "verdict",
+        "evidence_ids",
+        "reason"
+      ],
+      "title": "Vote",
+      "type": "object"
+    }
+  },
+  "discriminator": {
+    "mapping": {
+      "Answer": "#/$defs/Answer",
+      "Asset": "#/$defs/Asset",
+      "Attempt": "#/$defs/Attempt",
+      "Chunk": "#/$defs/Chunk",
+      "Comparison": "#/$defs/Comparison",
+      "Concept": "#/$defs/Concept",
+      "Decision": "#/$defs/Decision",
+      "Demonstration": "#/$defs/Demonstration",
+      "Evidence": "#/$defs/Evidence",
+      "FactBlock": "#/$defs/FactBlock",
+      "LearningCard": "#/$defs/LearningCard",
+      "LectureMap": "#/$defs/LectureMap",
+      "Mapping": "#/$defs/Mapping",
+      "Mention": "#/$defs/Mention",
+      "Relation": "#/$defs/Relation",
+      "Release": "#/$defs/Release",
+      "Request": "#/$defs/Request",
+      "Review": "#/$defs/Review",
+      "Run": "#/$defs/Run",
+      "Scope": "#/$defs/Scope",
+      "Snapshot": "#/$defs/Snapshot",
+      "SourceConcept": "#/$defs/SourceConcept"
+    },
+    "propertyName": "record_type"
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/Asset"
+    },
+    {
+      "$ref": "#/$defs/Chunk"
+    },
+    {
+      "$ref": "#/$defs/Evidence"
+    },
+    {
+      "$ref": "#/$defs/LectureMap"
+    },
+    {
+      "$ref": "#/$defs/Scope"
+    },
+    {
+      "$ref": "#/$defs/Run"
+    },
+    {
+      "$ref": "#/$defs/Request"
+    },
+    {
+      "$ref": "#/$defs/Attempt"
+    },
+    {
+      "$ref": "#/$defs/Decision"
+    },
+    {
+      "$ref": "#/$defs/Concept"
+    },
+    {
+      "$ref": "#/$defs/Mapping"
+    },
+    {
+      "$ref": "#/$defs/Mention"
+    },
+    {
+      "$ref": "#/$defs/Relation"
+    },
+    {
+      "$ref": "#/$defs/SourceConcept"
+    },
+    {
+      "$ref": "#/$defs/Snapshot"
+    },
+    {
+      "$ref": "#/$defs/Comparison"
+    },
+    {
+      "$ref": "#/$defs/Release"
+    },
+    {
+      "$ref": "#/$defs/Review"
+    },
+    {
+      "$ref": "#/$defs/LearningCard"
+    },
+    {
+      "$ref": "#/$defs/FactBlock"
+    },
+    {
+      "$ref": "#/$defs/Demonstration"
+    },
+    {
+      "$ref": "#/$defs/Answer"
+    }
+  ]
+}

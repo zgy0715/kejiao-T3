@@ -1,0 +1,75 @@
+# 数据契约 1.0
+
+适用工程版本 0.2.0。契约版本独立于软件版本。每条记录显式填写 `record_type`、`schema_version: "1.0"` 和 `course_id`。解析时拒绝未知类型、未支持的版本和额外字段。迁移旧数据时需显式转换并保留原始输入。
+
+## 试用
+
+在 system 目录执行以下命令。命令不要求启动 Flask、初始化目录或配置模型。
+
+```powershell
+.\.venv\Scripts\python.exe -m kg_pipeline validate .\schemas\examples\subtitles.json
+.\.venv\Scripts\python.exe -m kg_pipeline schema
+```
+
+第一条命令读取[合成字幕样例](../schemas/examples/subtitles.json)，输出 `OK: 3 records, links checked`。可将该文件复制到被忽略的 data 目录，改动一条引文或时间后再验证。原样例中的文件路径与摘要仅用于程序测试。
+
+| 输入 | 检查范围 |
+|---|---|
+| 单个 JSON 对象 | 类型、必填字段、课程命名空间和记录内部约束 |
+| 非空 JSON 数组 | 逐条校验后按照 ID 建索引，检查重复主键和下述跨记录规则。数组顺序不影响引用 |
+| [正例集](../schemas/examples/valid.json) 和 [反例集](../schemas/examples/invalid.json) | 按记录类型索引的独立测试用例。取其中某个值作为单条输入，整份字典不属于业务记录或关联数组 |
+
+validate 返回 0 表示通过，1 表示违反契约，2 表示无法读取或 JSON 格式错误。UTF-8 文件可以带 BOM。重复 JSON 属性、NaN 和 Infinity 视为输入错误。校验只读输入文件，不根据记录中的路径打开课程文件。
+
+## 记录目录
+
+| 模块 | 记录 | 重点 |
+|---|---|---|
+| materials | Asset、LectureMap、Scope | 原件与预览、讲次、教学段、页段、覆盖和用途 |
+| materials | Chunk、Evidence | 清洗文本、原文摘录、页码和字幕条目 |
+| runs | Run、Request、Attempt、Decision | 实验组、独立轮次、采纳的尝试与判断票 |
+| graph | Mention、Mapping、Concept、SourceConcept、Relation | 原始提及、归名、讲解与引用角色、规范关系 |
+| publication | Snapshot、Comparison、Review、Release | 来源与融合快照、差集、复核状态及发布引用 |
+| learning | LearningCard、FactBlock、Demonstration、Answer | 摘要、课程事实、程序演示和回答回退 |
+
+[JSON Schema](../schemas/records.schema.json) 使用 Draft 2020-12，顶层按 record_type 分派，具体定义在 $defs。Pydantic 模型是维护入口。JSON Schema 可供外部程序检查结构，涉及计算、跨字段或跨记录的约束需调用 Python 接口。
+
+## Python 接口
+
+```python
+import json
+from pathlib import Path
+from kg_pipeline.contracts import validate_record, validate_bundle, relation_key
+
+examples = json.loads(Path("schemas/examples/valid.json").read_text("utf-8"))
+asset = validate_record(examples["Asset"])
+records = validate_bundle(json.loads(Path("schemas/examples/subtitles.json").read_text("utf-8")))
+key = relation_key("concept:ds:b", "contrasts", "concept:ds:a")
+assert key == ("concept:ds:a", "contrasts", "concept:ds:b")
+```
+
+校验失败抛出 ValueError 或其子类。返回的模型用 `model_dump(mode="json", by_alias=True)` 转回持久化结构。记录未经校验不得进入后续步骤。
+
+- `stable_id(kind, course_id, identity)` 通过规范 JSON 序列化和 SHA-256 生成“类型:课程:摘要”。输入采用稳定的登记键，避免把可修改的显示名称当作身份。手工登记的 ID 也支持同格式的简短后缀。
+- `relation_key(head, kind, tail)` 仅对 contrasts 排序。contains、prerequisite 和 applied_in 保留方向。先冻结名称映射，再传入两个规范概念 ID。
+- `count_votes(runs, occurrences)` 接收同一组、同一来源的三份完整 Run 字典及一个规范断言出现的运行 ID，返回不同轮次数。重叠片段和重试不增加轮次。调用方须先按对象、来源和统计范围分组。
+- `judgment_ids(**fields)` 根据实验、范围、阶段、对象、实际输入摘要、有序证据 ID、策略、模型及配置生成一个判断 ID 和三个请求 ID。input_hash 应覆盖送审原文、输入版本与条件，config_hash 应覆盖模型参数。重试保留原请求 ID。可执行示例见[判断键测试](../tests/test_lineage.py)。
+
+## 关联校验与阶段边界
+
+1. 预览关联 PPT，片段关联可用原件。页码从 1 起，原文位置以单页或单个字幕条目为基准，按 Unicode 码点从 0 起左闭右开。时间使用整数毫秒。source_spans 保存原始摘录，text 允许清洗。多段 quote 按引用顺序连接原文字串，不自动插入分隔符。模糊定位仍须保存命中的原句，得分不得低于 0.70。范围锚点不能充当有效引文。
+2. 关联数组检查请求、尝试和判断的相互归属。一个已完成请求只能引用一次成功、未命中缓存的尝试。阶段 3 再处理实际调度、计费、原子采纳与恢复。仅靠记录无法证明真实发生过独立网络调用。
+3. 关系必须指向存在的概念，所引证据与运行必须同源。融合快照通过 input_snapshot_ids 关联来源；provenance 按对象保留各来源的运行和证据。两个来源的票数不能相加。
+4. 比较必须绑定一对已完成的最终分源快照，覆盖均为 complete，核对范围、章节、映射、策略、模型、配置与实验组。学习发布允许单源融合。试跑清单不能直接充当正式发布。这里检验元数据，后续发布模块负责检查内容哈希、冻结文件和原子切换。
+5. 学习卡引用同概念、同视图的已核验内容块。课程原话按证据逐字核对。问答回退清空生成文本，复核须对应差集候选。语义判定、问答检索和 X01 实际调用在后续阶段实现。
+
+关联数组用于验证局部处理结果。章节、教学段、历史版本、外部映射与部分审计引用可来自独立清单，暂不要求全部随数组提供。校验通过不代表已核实真实课程资料、视频校时、教学语义或正式发布资格。
+
+## 更新契约
+
+修改模型后，在 system 目录通过 Python 重新生成 UTF-8 文件，再运行回归。测试会将生成结果与仓库文件比对，并逐类检查正反例。
+
+```powershell
+.\.venv\Scripts\python.exe -c "from pathlib import Path; import json; from kg_pipeline.contracts import record_schema; Path('schemas/records.schema.json').write_text(json.dumps(record_schema(),ensure_ascii=False,indent=2)+chr(10),encoding='utf-8',newline=chr(10))"
+.\scripts\check.ps1
+```

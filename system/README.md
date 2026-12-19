@@ -10,10 +10,12 @@
 | `.\.venv\Scripts\python.exe -m kg_pipeline --help` | 查看可用子命令 |
 | `.\.venv\Scripts\python.exe -m kg_pipeline init` | 仅补齐缺少的数据目录，保留原有内容 |
 | `.\.venv\Scripts\python.exe -m kg_pipeline doctor` | 只读检查本地目录和构建入口，打印环境版本、路径与启动地址 |
+| `.\.venv\Scripts\python.exe -m kg_pipeline validate schemas/examples/subtitles.json` | 离线验证跨条目原文、时间戳与引用 |
+| `.\.venv\Scripts\python.exe -m kg_pipeline schema` | 向标准输出写入 JSON Schema |
 | `.\.venv\Scripts\python.exe -m pytest -q` | 独立运行后端测试 |
 | `npm.cmd --prefix webapp run build` | 重新检查类型并构建前端 |
 
-`doctor` 返回 0 表示目录与构建入口齐全，1 表示缺项，2 表示配置或文件系统错误。它不探测运行中的端口，也不验证课程资料完整性。运行中访问 [健康检查](http://127.0.0.1:5050/api/health) 验证实际连接。
+`doctor` 返回 0 表示目录与构建入口齐全，1 表示缺项，2 表示配置或文件系统错误。它不探测运行中的端口，也不验证课程资料完整性。运行中访问 [健康检查](http://127.0.0.1:5050/api/health) 验证实际连接。数据校验的输入格式、错误与版本约定见[数据契约](docs/DATA_CONTRACTS.md)。
 
 ## 本地配置
 

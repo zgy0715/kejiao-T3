@@ -1,0 +1,449 @@
+{
+  "Asset": {
+    "record_type": "Asset",
+    "schema_version": "1.0",
+    "course_id": "ds",
+    "asset_id": "asset:ds:deck",
+    "asset_kind": "ppt",
+    "parent_asset_id": null,
+    "page_no": null,
+    "local_path": "sample.pptx",
+    "media_type": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "content_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "available": true
+  },
+  "Scope": {
+    "record_type": "Scope",
+    "schema_version": "1.0",
+    "course_id": "ds",
+    "scope_id": "scope:ds:1",
+    "purpose": "trial",
+    "segment_ids": [],
+    "page_ranges": [
+      {
+        "asset_id": "asset:ds:deck",
+        "first": 1,
+        "last": 2
+      }
+    ],
+    "excluded_spans": [],
+    "coverage": {
+      "ppt": "complete",
+      "sub": "partial"
+    },
+    "basis": "synthetic",
+    "manifest_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "development_overlap": true
+  },
+  "LectureMap": {
+    "record_type": "LectureMap",
+    "schema_version": "1.0",
+    "course_id": "ds",
+    "lecture_id": "lecture:ds:1",
+    "asset_ids": [
+      "asset:ds:deck"
+    ],
+    "segments": [],
+    "page_ranges": [
+      {
+        "asset_id": "asset:ds:deck",
+        "first": 1,
+        "last": 2
+      }
+    ],
+    "basis": "synthetic",
+    "coverage_status": "partial",
+    "video_asset_id": null,
+    "calibration_segments": [],
+    "checkpoints": []
+  },
+  "Chunk": {
+    "record_type": "Chunk",
+    "schema_version": "1.0",
+    "course_id": "ds",
+    "chunk_id": "chunk:ds:1",
+    "asset_id": "asset:ds:deck",
+    "dataset_version": "v1",
+    "source_kind": "ppt",
+    "text": "甲包含乙",
+    "source_spans": [
+      {
+        "page_no": 1,
+        "start": 0,
+        "end": 4,
+        "original_text": "甲包含乙"
+      }
+    ],
+    "chapter_ids": [
+      "chapter:ds:1"
+    ]
+  },
+  "Evidence": {
+    "record_type": "Evidence",
+    "schema_version": "1.0",
+    "course_id": "ds",
+    "evidence_id": "evidence:ds:1",
+    "asset_id": "asset:ds:deck",
+    "chunk_id": "chunk:ds:1",
+    "quote": "甲包含乙",
+    "original_spans": [
+      {
+        "page_no": 1,
+        "start": 0,
+        "end": 4
+      }
+    ],
+    "page_refs": [
+      1
+    ],
+    "time_refs": [],
+    "locator_method": "exact",
+    "score": null,
+    "locator_version": "v1",
+    "valid": true,
+    "invalid_reason": null
+  },
+  "Run": {
+    "record_type": "Run",
+    "schema_version": "1.0",
+    "course_id": "ds",
+    "run_id": "run:ds:1",
+    "experiment_id": "experiment:ds:1",
+    "group_no": 1,
+    "scope_id": "scope:ds:1",
+    "dataset_version": "v1",
+    "replicate_no": 1,
+    "source_kind": "ppt",
+    "config_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "prompt_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "model": "fixture",
+    "status": "complete",
+    "started_at": "2026-12-01T02:00:00Z",
+    "finished_at": "2026-12-01T02:00:00Z",
+    "token_usage": {
+      "input_tokens": 20,
+      "output_tokens": 8
+    },
+    "request_attempts": 1
+  },
+  "Request": {
+    "record_type": "Request",
+    "schema_version": "1.0",
+    "course_id": "ds",
+    "request_id": "request:ds:1",
+    "stage": "relation",
+    "object_key": "relation:ds:1",
+    "run_id": null,
+    "decision_id": "decision:ds:1",
+    "vote_no": 1,
+    "input_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "config_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "status": "complete",
+    "accepted_attempt_id": "attempt:ds:1"
+  },
+  "Attempt": {
+    "record_type": "Attempt",
+    "schema_version": "1.0",
+    "course_id": "ds",
+    "attempt_id": "attempt:ds:1",
+    "request_id": "request:ds:1",
+    "provider_request_id": "test",
+    "started_at": "2026-12-01T02:00:00Z",
+    "finished_at": "2026-12-01T02:00:00Z",
+    "usage": {
+      "input_tokens": 20,
+      "output_tokens": 8
+    },
+    "response_ref": "test.json",
+    "error": null,
+    "cache_hit": false
+  },
+  "Decision": {
+    "record_type": "Decision",
+    "schema_version": "1.0",
+    "course_id": "ds",
+    "decision_id": "decision:ds:1",
+    "stage": "relation",
+    "scope_id": "scope:ds:1",
+    "target_id": "relation:ds:1",
+    "input_refs": [
+      "evidence:ds:1"
+    ],
+    "evidence_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "policy_version": "v1",
+    "request_ids": [
+      "request:ds:1"
+    ],
+    "votes": [
+      {
+        "request_id": "request:ds:1",
+        "verdict": "support",
+        "evidence_ids": [
+          "evidence:ds:1"
+        ],
+        "reason": "synthetic"
+      }
+    ],
+    "verdict": null,
+    "reason": "pending"
+  },
+  "Mention": {
+    "record_type": "Mention",
+    "schema_version": "1.0",
+    "course_id": "ds",
+    "mention_id": "mention:ds:1",
+    "run_id": "run:ds:1",
+    "chunk_id": "chunk:ds:1",
+    "raw_name": "甲",
+    "context": "甲包含乙",
+    "spans": [
+      {
+        "page_no": 1,
+        "start": 0,
+        "end": 1
+      }
+    ],
+    "concept_id": "concept:ds:a"
+  },
+  "Concept": {
+    "record_type": "Concept",
+    "schema_version": "1.0",
+    "course_id": "ds",
+    "concept_id": "concept:ds:a",
+    "canonical_name": "甲",
+    "aliases": [],
+    "mentions": [
+      "mention:ds:1"
+    ],
+    "chapter_assignments": [
+      "chapter:ds:1"
+    ],
+    "present_in_runs": [
+      "run:ds:1",
+      "run:ds:2"
+    ]
+  },
+  "Mapping": {
+    "record_type": "Mapping",
+    "schema_version": "1.0",
+    "course_id": "ds",
+    "mapping_version": "mapping:ds:1",
+    "candidate_scores": [],
+    "decisions": [],
+    "redirects": {},
+    "encoder_revision": "test"
+  },
+  "SourceConcept": {
+    "record_type": "SourceConcept",
+    "schema_version": "1.0",
+    "course_id": "ds",
+    "source_concept_id": "source_concept:ds:1",
+    "concept_id": "concept:ds:a",
+    "source_kind": "ppt",
+    "role": "explained",
+    "explained_runs": [
+      "run:ds:1",
+      "run:ds:2"
+    ],
+    "endpoint_runs": [],
+    "evidence_ids": [
+      "evidence:ds:1"
+    ],
+    "decision_ids": [
+      "decision:ds:1"
+    ],
+    "naming_basis": "synthetic",
+    "mention_chapters": [
+      "chapter:ds:1"
+    ]
+  },
+  "Relation": {
+    "record_type": "Relation",
+    "schema_version": "1.0",
+    "course_id": "ds",
+    "relation_id": "relation:ds:1",
+    "head_id": "concept:ds:a",
+    "type": "contains",
+    "tail_id": "concept:ds:b",
+    "source_kind": "ppt",
+    "conditions": [],
+    "occurrence_chapters": [
+      "chapter:ds:1"
+    ],
+    "evidence_ids": [
+      "evidence:ds:1"
+    ],
+    "decision_ids": [
+      "decision:ds:1"
+    ],
+    "present_in_runs": [
+      "run:ds:1",
+      "run:ds:2"
+    ]
+  },
+  "Snapshot": {
+    "record_type": "Snapshot",
+    "schema_version": "1.0",
+    "course_id": "ds",
+    "snapshot_id": "snapshot:ds:ppt",
+    "source_kind": "ppt",
+    "chapter_ids": [
+      "chapter:ds:1"
+    ],
+    "snapshot_type": "source",
+    "stage": "final",
+    "scope_id": "scope:ds:1",
+    "dataset_version": "v1",
+    "run_ids": [
+      "run:ds:1",
+      "run:ds:2",
+      "run:ds:3"
+    ],
+    "input_snapshot_ids": [],
+    "mapping_version": "mapping:ds:1",
+    "policy_version": "v1",
+    "config_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "prompt_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "model": "fixture",
+    "layout_version": null,
+    "parent_snapshot_id": null,
+    "status": "complete",
+    "created_at": "2026-12-01T02:00:00Z",
+    "content_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "Comparison": {
+    "record_type": "Comparison",
+    "schema_version": "1.0",
+    "course_id": "ds",
+    "comparison_id": "comparison:ds:1",
+    "scope_id": "scope:ds:1",
+    "ppt_snapshot_id": "snapshot:ds:ppt",
+    "subtitle_snapshot_id": "snapshot:ds:sub",
+    "mapping_version": "mapping:ds:1",
+    "raw_diff": [],
+    "metrics": {
+      "overlap": null
+    },
+    "created_at": "2026-12-01T02:00:00Z"
+  },
+  "Review": {
+    "record_type": "Review",
+    "schema_version": "1.0",
+    "course_id": "ds",
+    "review_id": "review:ds:1",
+    "comparison_id": "comparison:ds:1",
+    "candidate_id": "relation:ds:1",
+    "decision_id": null,
+    "page_ids": [],
+    "status": "complete",
+    "verdict": "insufficient_evidence",
+    "reason": "no_candidate_pages",
+    "quotes": [],
+    "vote_counts": {},
+    "model": "fixture",
+    "config_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "query_terms": [
+      "甲"
+    ],
+    "searched_at": "2026-12-01T02:00:00Z"
+  },
+  "Release": {
+    "record_type": "Release",
+    "schema_version": "1.0",
+    "course_id": "ds",
+    "release_id": "release:ds:1",
+    "purpose": "trial",
+    "scope_id": "scope:ds:1",
+    "snapshot_ids": [
+      "snapshot:ds:ppt",
+      "snapshot:ds:merged"
+    ],
+    "comparison_ids": [],
+    "review_ids": [],
+    "asset_ids": [
+      "asset:ds:deck"
+    ],
+    "coverage": {
+      "ppt": "complete",
+      "sub": "partial"
+    },
+    "comparison_unavailable_reason": "partial",
+    "created_at": "2026-12-01T02:00:00Z"
+  },
+  "LearningCard": {
+    "record_type": "LearningCard",
+    "schema_version": "1.0",
+    "course_id": "ds",
+    "snapshot_id": "snapshot:ds:merged",
+    "concept_id": "concept:ds:a",
+    "kind": "definition",
+    "summary_block_id": "block:ds:1",
+    "blocks": [
+      "block:ds:1"
+    ],
+    "ranking_inputs": {},
+    "missing_fields": [
+      "example"
+    ]
+  },
+  "FactBlock": {
+    "record_type": "FactBlock",
+    "schema_version": "1.0",
+    "course_id": "ds",
+    "block_id": "block:ds:1",
+    "concept_id": "concept:ds:a",
+    "source_snapshot_id": "snapshot:ds:ppt",
+    "kind": "quote",
+    "text": "甲包含乙",
+    "conditions": [],
+    "evidence_ids": [
+      "evidence:ds:1"
+    ],
+    "decision_ids": [],
+    "demo_id": null,
+    "status": "verified"
+  },
+  "Demonstration": {
+    "record_type": "Demonstration",
+    "schema_version": "1.0",
+    "course_id": "ds",
+    "demo_id": "demo:ds:1",
+    "rule_evidence_ids": [
+      "evidence:ds:1"
+    ],
+    "input": [
+      2,
+      1
+    ],
+    "steps": [
+      [
+        1,
+        2
+      ]
+    ],
+    "expected": [
+      1,
+      2
+    ],
+    "verifier_version": "v1",
+    "status": "verified"
+  },
+  "Answer": {
+    "record_type": "Answer",
+    "schema_version": "1.0",
+    "course_id": "ds",
+    "question_id": "question:ds:1",
+    "release_id": "release:ds:1",
+    "snapshot_id": "snapshot:ds:ppt",
+    "concept_context": [
+      "concept:ds:a"
+    ],
+    "validation_status": "verified",
+    "fallback_reason": null,
+    "answer_text": "甲包含乙",
+    "evidence_ids": [
+      "evidence:ds:1"
+    ],
+    "model_config": "v1"
+  }
+}
