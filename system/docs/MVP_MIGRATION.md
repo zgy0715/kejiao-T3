@@ -12,6 +12,10 @@
 - 字幕沿用目标 350 字、上限 600 字的规则，新增硬限、教学段隔离、原文映射和修订日志。见 test_subtitles.py、test_segmentation.py、test_replay.py。
 - 本地文件和候选范围通过计划登记，导出使用独立数据版本和校验清单。见 test_prepare.py。
 
+## Phase 3
+
+独立实现模型调用模块。未迁移旧版客户端、令牌、响应缓存或供应商默认参数。FR03、FR10 通过 test_llm_plan、test_llm_execution、test_llm_http、test_llm_recovery 与 test_llm_cli 的合成测试检查。外部供应商兼容性仍待核实。
+
 ## 迁移顺序
 
 1. 先以样例检查 PPT、字幕解析和原句定位，再决定可复用范围。

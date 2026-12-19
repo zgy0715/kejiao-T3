@@ -1,0 +1,130 @@
+[
+  {
+    "record_type": "Asset",
+    "schema_version": "1.0",
+    "course_id": "ds",
+    "asset_id": "asset:ds:deck",
+    "asset_kind": "ppt",
+    "parent_asset_id": null,
+    "page_no": null,
+    "local_path": "sample.pptx",
+    "media_type": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "content_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "available": true
+  },
+  {
+    "record_type": "Asset",
+    "schema_version": "1.0",
+    "course_id": "ds",
+    "asset_id": "asset:ds:sub",
+    "asset_kind": "sub",
+    "parent_asset_id": null,
+    "page_no": null,
+    "local_path": "sample.srt",
+    "media_type": "application/x-subrip",
+    "content_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "available": true
+  },
+  {
+    "record_type": "Scope",
+    "schema_version": "1.0",
+    "course_id": "ds",
+    "scope_id": "scope:ds:1",
+    "purpose": "trial",
+    "segment_ids": [
+      "segment:ds:1"
+    ],
+    "page_ranges": [
+      {
+        "asset_id": "asset:ds:deck",
+        "first": 1,
+        "last": 2
+      }
+    ],
+    "excluded_spans": [],
+    "coverage": {
+      "ppt": "complete",
+      "sub": "partial"
+    },
+    "basis": "synthetic",
+    "manifest_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "development_overlap": true
+  },
+  {
+    "record_type": "LectureMap",
+    "schema_version": "1.0",
+    "course_id": "ds",
+    "lecture_id": "lecture:ds:1",
+    "asset_ids": [
+      "asset:ds:sub",
+      "asset:ds:deck"
+    ],
+    "segments": [
+      {
+        "segment_id": "segment:ds:1",
+        "asset_id": "asset:ds:sub",
+        "start_ms": 500,
+        "end_ms": 2000,
+        "chapter_ids": [
+          "chapter:ds:1"
+        ]
+      }
+    ],
+    "page_ranges": [
+      {
+        "asset_id": "asset:ds:deck",
+        "first": 1,
+        "last": 2
+      }
+    ],
+    "basis": "synthetic",
+    "coverage_status": "partial",
+    "video_asset_id": null,
+    "calibration_segments": [],
+    "checkpoints": []
+  },
+  {
+    "record_type": "Chunk",
+    "schema_version": "1.0",
+    "course_id": "ds",
+    "chunk_id": "chunk:ds:1",
+    "asset_id": "asset:ds:deck",
+    "dataset_version": "v1",
+    "source_kind": "ppt",
+    "text": "课件甲",
+    "source_spans": [
+      {
+        "page_no": 1,
+        "start": 0,
+        "end": 3,
+        "original_text": "课件甲"
+      }
+    ],
+    "chapter_ids": [
+      "chapter:ds:1"
+    ]
+  },
+  {
+    "record_type": "Chunk",
+    "schema_version": "1.0",
+    "course_id": "ds",
+    "chunk_id": "chunk:ds:2",
+    "asset_id": "asset:ds:sub",
+    "dataset_version": "v1",
+    "source_kind": "sub",
+    "text": "字幕乙",
+    "source_spans": [
+      {
+        "entry_id": "1",
+        "start": 0,
+        "end": 3,
+        "start_ms": 600,
+        "end_ms": 1100,
+        "original_text": "字幕乙"
+      }
+    ],
+    "chapter_ids": [
+      "chapter:ds:1"
+    ]
+  }
+]

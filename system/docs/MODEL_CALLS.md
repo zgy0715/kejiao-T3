@@ -1,0 +1,67 @@
+# Phase 3 模型调用与任务恢复
+
+工程版本 0.4.0。命令从 system 目录执行。运行本地示例不需要联网、密钥或课程材料。命令行在标准输出返回 JSON，进度写入标准错误流。退出码 0 表示命令成功，1 表示任务暂停、取消或未完成，2 表示配置、文件或输入错误。
+
+## 五分钟离线自验
+
+```powershell
+$python = '.\.venv\Scripts\python.exe'
+& $python -m kg_pipeline llm estimate --bundle .\configs\llm.demo.json
+& $python -m kg_pipeline llm demo --limit 2
+$demo = (& $python -m kg_pipeline llm demo | ConvertFrom-Json)
+& $python -m kg_pipeline llm status $demo.job_id
+& $python -m kg_pipeline llm replay $demo.job_id
+```
+
+首次运行使用[合成片段](../configs/llm.demo.json)。每个来源各 1 块，独立三轮，共 6 个请求。限额命令执行 2 个请求后返回 1，正常暂停。第二次继续执行剩余 4 个，结果应为 accepted=6、attempts=6、replayed=6。再次执行时已完成结果保持不变。演示账户 demo 的用量、单价和余额全是虚构的测试数值，不代表真实账单。
+
+要查看已采纳响应，在 replay 后加 `--show`。要按 Phase 1 契约核对运行凭据，执行以下命令。真实运行的响应可能含原文，请留在本地受控目录。
+
+```powershell
+& $python -m kg_pipeline llm records $demo.job_id | Set-Content -Encoding utf8 .\data\demo-records.json
+& $python -m kg_pipeline validate .\data\demo-records.json
+& $python -m pytest -q -k llm
+```
+
+## 估算开发候选包
+
+```powershell
+& $python -m kg_pipeline llm estimate --config .\configs\llm.example.json
+```
+
+默认读取本地 prepare 的当前指针，核对校验清单摘要与 trial.json 文件哈希。显式传入 --bundle 时直接验证指定文件。两种方式都要求一个 trial 范围、同课程同版本的两类来源、无重复 ID 和匹配的页段或字幕区间。estimate 不写任务状态，不读取 API 密钥，不向模型发送内容。
+
+按 ppt 和 sub 分列。requests 为基础请求数，每个片段计三次。max_attempts 计入所有允许的重试。max_output_tokens、max_input_tokens 和 max_cost_cny 均按最坏情况计算。input_utf8_bytes 是三轮消息编码后的字节数，不是供应商分词结果。缺少价格或可靠输入上限时费用为 null，不能按免费处理。
+
+可选 `--workload 文件.json` 估算后续工作量。示例如下。
+
+```json
+{"synonym": 2, "explanation": 1, "relation": 2, "fact": 3, "x01": 1, "card_generation": 1}
+```
+
+同义、讲解、关系、事实、X01 填待独立判断对象数，各乘三。card_generation、answer_generation 和 answer_validation 填实际计划请求次数。合计见 total_requests、total_max_attempts、total_max_output_tokens 和 total_max_cost_cny。金额假定各阶段采用当前配置的费率与上限，不同提供方需分开核算。没有填写的额外阶段不计入合计。这里只估算后续任务，不执行图谱构建或复核。
+
+## 真实调用的准备条件
+
+1. 复制 [llm.example.json](../configs/llm.example.json) 到 `configs/llm.local.json`。本地文件被 Git 忽略。密钥放在进程环境变量 KG_LLM_API_KEY 或 `system/.env.local`，进程变量优先。不要在配置、命令参数、URL 或提示词中写入密钥。
+2. 核实提供方授权、版本、JSON 输出兼容性、价格、参数与输入限制，并核查发送范围和个人信息。需要支持 messages 形式的 HTTPS 聊天接口，返回 choices、finish_reason、message.content 和 usage.prompt_tokens、usage.completion_tokens。endpoint 填完整 POST 地址，不支持重定向、凭据和查询字符串。provider、model 和 model_revision 记录提供方、模型和已知修订号，无法确定修订号时保留 null。尚未实测外部供应商。
+3. input_token_cap 填供应商可保证的单次计费输入上限，须覆盖消息模板和服务端开销。另以序列化消息字节数检查明显过小的配置。字节检查不保证真实分词上限。input_cny_per_million 和 output_cny_per_million 分别填写每百万输入、输出 token 的保守人民币单价，budget_cny 是本地账户的累计预算。金额使用非负十进制字符串。非线性费率或存在未覆盖费用时不要启动。建议同时设置供应商侧硬限额。
+4. 默认 temperature 为 0.2、max_tokens 为 4096、单次网络超时为 120 秒、自动重试上限 2。thinking 为 omit 表示不发送该字段，只有提供方明确支持时才设置 disabled。一个预算账户串行执行，同一时刻最多一个在途请求。
+5. 先用本地配置估算。只有需要实际向提供方发送文本并接受可能的费用时，才运行带 `--online` 的命令。先用 `--limit 1` 检查一个逻辑请求，单个请求仍可能执行重试。
+
+```powershell
+& $python -m kg_pipeline llm estimate --config .\configs\llm.local.json
+# 下行会向外部提供方发送一个片段
+& $python -m kg_pipeline llm run --config .\configs\llm.local.json --online --limit 1
+```
+
+省略 --limit 会继续执行未完成的计划。生产用账号勿与合成测试混用。默认提示词仅验证候选知识点和原文引用格式，要求返回 JSON 对象，items 为数组，每项仅有 name 与 quote，quote 必须出现在当前输入片段中。命令只发送统一系统提示词和当前一个来源的文字。空数组会单列统计。结构通过不证明教学语义成立，也不能发布图谱。
+
+## 预算与恢复
+
+- account 指定累计预算账户，多个模型和配置共享该目录下的费用。更换账户或数据目录会开启独立记账。保留历史目录，不要通过删除旧任务释放额度。调整预算金额不改变请求身份。
+- 每次尝试先持久化输入和输出费用上界，再发起调用。收到可核验用量后按实际量与配置价格计费，失败重试也计算费用。超时或异常退出留下的未知用量按整次上界占用。用量缺失或超出申报上限会阻断原任务，需先核实账单和配置。
+- 输入或输出上限、提供方、修订号、提示词、配置、实验组、片段内容及范围影响任务身份。独立轮次各有请求 ID，重试只新增尝试。相同请求只采纳一次。中断恢复跳过已采纳结果，校验缓存摘要，不跨配置借用。
+- 任务保存在 `data/runs/账户/任务摘要/`。state.json 记录版本、提示词、参数、运行、请求、尝试、用量和响应摘要。`a<序号>.json` 为已采纳的结构化响应。回放只读本地已采纳结果。记录仅在本机保留，网页不负责运行任务。
+- 用 Ctrl+C 中断，或在另一终端执行 `llm cancel 任务ID`。外部取消在下一次发送前生效，在途请求仍可能计费。重新执行原命令恢复。status 的 failures 列出失败的请求 ID。自动重试耗尽后，原命令跳过该项，带 `--request-id 请求ID` 可单独追加一次尝试，不覆盖已采纳结果。
+- first_pass_ratio 使用已尝试请求数作分母，失败、格式错误和超时计入；empty_results 记录已采纳的空响应。状态 complete 只表示本批次全部请求完成。候选模型比较还需检查完整三轮、首次结构通过率、原句定位、费用和抽检结果。

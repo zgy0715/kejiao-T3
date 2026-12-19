@@ -13,6 +13,8 @@
 | `.\.venv\Scripts\python.exe -m kg_pipeline validate schemas/examples/subtitles.json` | 离线验证跨条目原文、时间戳与引用 |
 | `.\.venv\Scripts\python.exe -m kg_pipeline schema` | 向标准输出写入 JSON Schema |
 | `.\.venv\Scripts\python.exe -m kg_pipeline prepare` | 根据本地计划生成资料清单、分段、原文位置和质量报告，详见[预处理说明](docs/PREPARATION.md) |
+| `.\.venv\Scripts\python.exe -m kg_pipeline llm estimate` | 离线估算当前开发候选包的请求量和重试上界 |
+| `.\.venv\Scripts\python.exe -m kg_pipeline llm demo` | 使用合成输入验证调用与回放，详见[模型调用说明](docs/MODEL_CALLS.md) |
 | `.\.venv\Scripts\python.exe -m pytest -q` | 独立运行后端测试 |
 | `npm.cmd --prefix webapp run build` | 重新检查类型并构建前端 |
 
@@ -27,6 +29,7 @@
 | KG_DATA_DIR | data | 数据根目录，相对路径从 system 解析。自定义路径宜放在仓库外，切换后重新执行 init |
 | KG_PORT | 5050 | Flask 本地端口，1 至 65535，开发代理共用 |
 | KG_LOG_LEVEL | INFO | DEBUG、INFO、WARNING、ERROR 或 CRITICAL |
+| KG_LLM_API_KEY | 空 | 仅供显式在线执行，禁止写入版本库 |
 
 开发时在两个 PowerShell 窗口分别执行 `.\scripts\start.ps1` 与 `npm.cmd --prefix webapp run dev`，访问 [Vite 页面](http://127.0.0.1:5173/)。配置改变后重启两个进程。前端只向同源的 `/api` 发起请求。
 

@@ -1,0 +1,19 @@
+{
+  "account": "trial",
+  "experiment": "development",
+  "group": 1,
+  "provider": "unconfigured",
+  "model": "unconfigured",
+  "model_revision": null,
+  "endpoint": null,
+  "prompt_version": "candidate-1",
+  "temperature": 0.2,
+  "max_tokens": 4096,
+  "thinking": "omit",
+  "timeout_seconds": 120,
+  "retries": 2,
+  "input_token_cap": null,
+  "input_cny_per_million": null,
+  "output_cny_per_million": null,
+  "budget_cny": "0"
+}

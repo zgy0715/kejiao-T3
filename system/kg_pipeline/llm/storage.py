@@ -1,0 +1,152 @@
+"""One writer per budget account. Readers see only atomic JSON checkpoints."""
+
+from contextlib import contextmanager
+from decimal import Decimal
+import json
+import os
+from pathlib import Path
+import re
+from tempfile import NamedTemporaryFile
+
+from .plan import digest, money
+
+
+def folder(root: Path, job_id: str) -> Path:
+    if not re.fullmatch(r"[a-z][a-z0-9_-]{0,30}\.[0-9a-f]{32}", job_id):
+        raise ValueError("invalid job ID")
+    account, key = job_id.split(".")
+    return root / account / key
+
+
+def save(path, data):
+    with NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf8", delete=False) as stream:
+        json.dump(data, stream, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(stream.name, path)
+
+
+def load(path):
+    return json.loads(path.read_text(encoding="utf8"))
+
+
+@contextmanager
+def writer(directory):
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory.parent / "writer.lock").open("a+b") as handle:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise ValueError("budget account already in use") from exc
+        yield
+
+
+def other_spending(directory):
+    total = Decimal(0)
+    for path in directory.parent.glob("*/state.json"):
+        if path.parent != directory:
+            summary = load(path)["summary"]
+            total += sum(Decimal(summary[k]) for k in ("spent_cny", "uncertain_cny", "reserved_cny"))
+    return total
+
+
+def status(root, job_id):
+    return load(folder(root, job_id) / "state.json")["summary"]
+
+
+def records(root, job_id):
+    state = load(folder(root, job_id) / "state.json")
+    return list(state["runs"].values()) + list(state["requests"].values()) + state["attempts"]
+
+
+def replay(root, job_id):
+    directory = folder(root, job_id)
+    state = load(directory / "state.json")
+    attempts = {a["attempt_id"]: a for a in state["attempts"]}
+    results = {}
+    for key, req in state["requests"].items():
+        accepted = req["accepted_attempt_id"]
+        if not accepted:
+            continue
+        attempt = attempts[accepted]
+        name = attempt["response_ref"]
+        if (not name or not re.fullmatch(r"a[0-9]+\.json", name) or attempt["request_id"] != key
+                or attempt["error"] or attempt["cache_hit"] or req["status"] != "complete"):
+            raise ValueError("invalid accepted attempt")
+        content = load(directory / name)
+        if digest(content) != state["accounting"][accepted]["response_hash"]:
+            raise ValueError("cached response checksum mismatch")
+        results[key] = content
+    return results
+
+
+def cancel(root, job_id):
+    directory = folder(root, job_id)
+    if status(root, job_id)["status"] != "running":
+        raise ValueError("job is not running")
+    (directory / "cancel").touch()
+
+
+def checkpoint(directory, state, reason, budget, previous):
+    """Refresh derived run records and totals in the same commit as accepted IDs."""
+    requests = state["requests"]
+    attempts = state["attempts"]
+    costs = state["accounting"]
+    runs = state["runs"]
+    paid, unknown, reserved = Decimal(0), Decimal(0), Decimal(0)
+    first, seen = 0, set()
+    for run in runs.values():
+        run.update(request_attempts=0, token_usage={"input_tokens": 0, "output_tokens": 0})
+    for attempt in attempts:
+        key = attempt["request_id"]
+        run = runs[requests[key]["run_id"]]
+        run["request_attempts"] += 1
+        for token, amount in attempt["usage"].items():
+            run["token_usage"][token] += amount
+        charge = costs[attempt["attempt_id"]]
+        value = Decimal(charge["amount_cny"])
+        if charge["state"] == "reserved":
+            reserved += value
+        elif charge["state"] == "uncertain":
+            unknown += value
+        else:
+            paid += value
+        if key not in seen and attempt["attempt_id"] == requests[key]["accepted_attempt_id"]:
+            first += 1
+        seen.add(key)
+    for key, run in runs.items():
+        members = [r for r in requests.values() if r["run_id"] == key]
+        if all(r["status"] == "complete" for r in members):
+            run["status"] = "complete"
+        elif reason == "running":
+            run["status"] = "running" if run["started_at"] else "pending"
+        else:
+            run["status"] = "cancelled" if reason == "cancelled" else "incomplete"
+    accepted = sum(bool(r["accepted_attempt_id"]) for r in requests.values())
+    failures = [k for k, r in requests.items() if r["status"] == "failed"]
+    complete = accepted == len(requests)
+    status_name = "complete" if complete else reason if reason in ("running", "cancelled") else "incomplete"
+    sources = {}
+    for source in ("ppt", "sub"):
+        group = [r for r in runs.values() if r["source_kind"] == source]
+        sources[source] = dict(attempts=sum(r["request_attempts"] for r in group),
+                               complete_rounds=sum(r["status"] == "complete" for r in group),
+                               **{k: sum(r["token_usage"][k] for r in group)
+                                  for k in ("input_tokens", "output_tokens")})
+    state["summary"] = dict(
+        job_id=state["job_id"], status=status_name, reason="complete" if complete else reason,
+        planned=len(requests), accepted=accepted, attempts=len(attempts), first_pass=first,
+        first_pass_ratio=first / len(seen) if seen else None,
+        empty_results=sum(bool(c.get("empty")) for c in costs.values()),
+        failures=failures, sources=sources, spent_cny=money(paid), uncertain_cny=money(unknown),
+        reserved_cny=money(reserved), account_other_cny=money(previous), budget_cny=money(budget),
+        remaining_cny=money(max(Decimal(0), budget-previous-paid-unknown-reserved)),
+        **{k: sum(s[k] for s in sources.values()) for k in ("input_tokens", "output_tokens")})
+    save(directory / "state.json", state)
+    return state["summary"]
