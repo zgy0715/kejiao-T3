@@ -1,0 +1,49 @@
+:root {
+  font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+  background: #f6f8fc;
+  color: #142747;
+  --blue: #2657ce;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { width: min(980px, 90%); margin: 0 auto; }
+header, .hero, button, footer { display: flex; align-items: center; }
+header { gap: 12px; font-size: 19px; font-weight: 650; padding: 35px 0; }
+header svg, .label, .network { color: var(--blue); }
+small { margin-left: auto; color: #536888; font: 600 12px monospace; letter-spacing: .12em; }
+.hero {
+  background: linear-gradient(112deg, #edf3ff, #e1eaff);
+  justify-content: space-between;
+  gap: 22px;
+  border-radius: 22px;
+  padding: clamp(28px, 5vw, 60px);
+  margin-top: clamp(0px, 5vh, 70px);
+}
+.network { width: 40%; flex-shrink: 0; }
+.label { font-size: 14px; font-weight: 600; letter-spacing: .08em; }
+h1 { font-size: clamp(29px, 4vw, 44px); margin: 14px 0 12px; letter-spacing: -.025em; }
+p { margin: 0; line-height: 1.8; color: #475e83; font-size: 15px; }
+code { overflow-wrap: anywhere; }
+button {
+  gap: 8px; margin-top: 26px; padding: 12px 20px;
+  background: var(--blue); color: white; border: 0; border-radius: 9px;
+  font-weight: 600; font-family: inherit; font-size: 14px; cursor: pointer;
+}
+button:hover { background: #1746b4; }
+button:disabled { opacity: .7; cursor: wait; }
+dl { display: grid; grid-template-columns: repeat(3, 1fr); padding: 30px 0; margin: 22px 0; }
+dl div { padding-left: 16%; }
+dl div + div { border-left: 1px solid #d8e0ed; }
+dt, footer { color: #586b87; font-size: 14px; }
+dd { margin: 9px 0 0; font-weight: 600; font-size: 18px; }
+footer { justify-content: space-between; gap: 12px; border-top: 1px solid #d8e0ed; padding: 20px 0; font-size: 13px; }
+@media (max-width: 680px) {
+  header { padding: 24px 0; }
+  .hero { margin-top: 0; }
+  .network { display: none; }
+  dl { grid-template-columns: 1fr; padding: 0; }
+  dl div { display: flex; align-items: center; justify-content: space-between; padding: 13px 5px; }
+  dl div + div { border: 0; }
+  dd { font-size: 16px; margin: 0; }
+  footer { flex-direction: column; align-items: start; }
+}

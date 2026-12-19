@@ -1,0 +1,49 @@
+# Only publish the project files below. Course material lives beside system/.
+/*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/system/
+
+# Secrets and machine-specific configuration
+.env
+.env.*
+!.env.example
+*.local
+*.local.*
+*.pem
+*.key
+*.pfx
+*.log
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+
+# Inputs, derived data and local reports
+/system/data/
+/system/outputs/
+/system/.cache/
+*.ppt
+*.pptx
+*.srt
+*.docx
+*.mp4
+*.mov
+*.mkv
+*.zip
+*.bak
+
+# Python and browser builds
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.coverage*
+htmlcov/
+node_modules/
+dist/
+*.tsbuildinfo
+playwright-report/
+test-results/

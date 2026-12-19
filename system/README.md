@@ -1,0 +1,49 @@
+# 正式工程开发说明
+
+以下命令均从仓库的 `system` 目录执行。脚本使用自己的路径定位工程，无需激活虚拟环境。
+
+| 命令 | 用途 |
+|---|---|
+| `.\scripts\setup.ps1` | 按 uv.lock、package-lock.json 安装依赖，初始化目录并执行完整检查 |
+| `.\scripts\start.ps1` | 在本机启动 Flask，提供已构建页面与接口 |
+| `.\scripts\check.ps1` | 运行 pytest、TypeScript 类型检查、Vite 构建与 doctor |
+| `.\.venv\Scripts\python.exe -m kg_pipeline --help` | 查看可用子命令 |
+| `.\.venv\Scripts\python.exe -m kg_pipeline init` | 仅补齐缺少的数据目录，保留原有内容 |
+| `.\.venv\Scripts\python.exe -m kg_pipeline doctor` | 只读检查本地目录和构建入口，打印环境版本、路径与启动地址 |
+| `.\.venv\Scripts\python.exe -m pytest -q` | 独立运行后端测试 |
+| `npm.cmd --prefix webapp run build` | 重新检查类型并构建前端 |
+
+`doctor` 返回 0 表示目录与构建入口齐全，1 表示缺项，2 表示配置或文件系统错误。它不探测运行中的端口，也不验证课程资料完整性。运行中访问 [健康检查](http://127.0.0.1:5050/api/health) 验证实际连接。
+
+## 本地配置
+
+默认配置可直接启动。若需修改，将 `.env.example` 复制为同目录下的 `.env.local`，已有配置请直接编辑。进程环境变量优先于本地文件，本地文件优先于默认值。
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| KG_DATA_DIR | data | 数据根目录，相对路径从 system 解析。自定义路径宜放在仓库外，切换后重新执行 init |
+| KG_PORT | 5050 | Flask 本地端口，1 至 65535，开发代理共用 |
+| KG_LOG_LEVEL | INFO | DEBUG、INFO、WARNING、ERROR 或 CRITICAL |
+
+开发时在两个 PowerShell 窗口分别执行 `.\scripts\start.ps1` 与 `npm.cmd --prefix webapp run dev`，访问 [Vite 页面](http://127.0.0.1:5173/)。配置改变后重启两个进程。前端只向同源的 `/api` 发起请求。
+
+## 脚本以外的安装方法
+
+在已安装 uv 和 Node.js 的环境中，依次执行以下命令。Windows 可用 `.\.venv\Scripts\python.exe` 替换下面的 `.venv/bin/python`。
+
+```sh
+uv sync --locked
+npm --prefix webapp ci --ignore-scripts
+.venv/bin/python -m kg_pipeline init
+.venv/bin/python -m pytest -q
+npm --prefix webapp run build
+.venv/bin/python -m kg_pipeline doctor
+.venv/bin/python app.py
+```
+
+## 常见情况
+
+- 页面显示“后端未连接”时，检查 Flask 日志、端口及 Vite 代理。恢复后点击“重新检查”。
+- 数据目录待初始化时，检查 KG_DATA_DIR 是否为预期位置，再运行 init。
+- 返回 WEB_NOT_BUILT 时，检查构建命令是否成功。页面只读取本次构建的静态资源。
+- 本地服务只监听回环地址，供课程开发与演示使用。正式部署方案在后续阶段验证。

@@ -1,0 +1,42 @@
+import argparse
+import platform
+import sys
+
+from .config import ROOT, VERSION, configure_logging, load_settings
+from .workspace import initialize, missing_folders
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m kg_pipeline", description="Course graph toolkit")
+    parser.add_argument("--version", action="version", version=VERSION)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("init", help="Create missing local data directories")
+    commands.add_parser("doctor", help="Check the local installation without writing data")
+    args = parser.parse_args(argv)
+
+    try:
+        settings = load_settings()
+        configure_logging(settings)
+        if args.command == "init":
+            initialize(settings.data_dir)
+            print(f"Data directories ready: {settings.data_dir}")
+            return 0
+
+        print(f"kejiao-t3 {VERSION} | Python {platform.python_version()}")
+        print(f"Data: {settings.data_dir}")
+        missing = missing_folders(settings.data_dir)
+        frontend = (ROOT / "webapp/dist/index.html").is_file()
+        print(f"Web build: {'ready' if frontend else 'missing (npm run build in webapp)'}")
+        if missing:
+            print(f"Missing: {', '.join(missing)} (run python -m kg_pipeline init)")
+        else:
+            print("Data directories: ready")
+        print(f"Local URL: http://127.0.0.1:{settings.port}")
+        return 1 if missing or not frontend else 0
+    except (ValueError, OSError) as error:
+        print(f"Configuration or filesystem error: {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

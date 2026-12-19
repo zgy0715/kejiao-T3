@@ -1,0 +1,49 @@
+"""Local read-only HTTP entry point. No extraction or model calls here."""
+
+from flask import Flask, jsonify, send_from_directory
+from werkzeug.exceptions import HTTPException
+
+from kg_pipeline.config import ROOT, VERSION, Settings, configure_logging, load_settings
+from kg_pipeline.workspace import missing_folders
+
+WEB_DIST = ROOT / "webapp" / "dist"
+
+
+def create_app(settings: Settings | None = None) -> Flask:
+    config = settings or load_settings()
+    app = Flask(__name__, static_folder=None)
+
+    @app.get("/api/health")
+    def health():
+        response = jsonify(
+            status="ok",
+            version=VERSION,
+            data_ready=not missing_folders(config.data_dir),
+        )
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.get("/")
+    def index():
+        if not (WEB_DIST / "index.html").is_file():
+            return jsonify(code="WEB_NOT_BUILT", error="请先在 webapp 中执行 npm run build"), 503
+        return send_from_directory(WEB_DIST, "index.html")
+
+    @app.get("/assets/<path:filename>")
+    def assets(filename: str):
+        return send_from_directory(WEB_DIST / "assets", filename)
+
+    @app.errorhandler(HTTPException)
+    def http_error(error: HTTPException):
+        response = error.get_response()
+        response.data = app.json.dumps({"code": f"HTTP_{error.code}", "error": error.name})
+        response.content_type = "application/json"
+        return response
+
+    return app
+
+
+if __name__ == "__main__":
+    settings = load_settings()
+    configure_logging(settings)
+    create_app(settings).run(host="127.0.0.1", port=settings.port, debug=False, load_dotenv=False)
