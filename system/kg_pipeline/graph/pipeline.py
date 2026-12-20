@@ -3,7 +3,7 @@
 from ..contracts import stable_id, validate_bundle
 from ..llm import execute, records, replay, status
 from ..llm.plan import digest
-from ..llm.storage import save
+from ..llm.storage import folder as job_folder, load, save
 from .extraction import extraction_plan, identity_offsets
 from .judgments import decide, judgments
 from .names import normalize
@@ -23,6 +23,7 @@ def build(bundle, config, lexicon, data, send=None, *, offsets=None, limit=None,
         offsets = {c["chunk_id"]: identity_offsets(c) for c in bundle if c["record_type"] == "Chunk"}
     base = extraction_plan(bundle, config, offsets)
     report = dict(status="incomplete", dataset_version=base.metadata["dataset_version"], jobs=[], graphs={})
+    charges = {}
 
     def run(plan):
         nonlocal limit, request_id
@@ -50,6 +51,7 @@ def build(bundle, config, lexicon, data, send=None, *, offsets=None, limit=None,
         if set(responses) != {t.request_id for t in plan.tasks}:
             raise ValueError("incomplete request manifest")
         credentials = records(root, plan.job_id)
+        charges.update(load(job_folder(root, plan.job_id) / "state.json")["accounting"])
         requests = {r["request_id"]: r for r in credentials if r["record_type"] == "Request"}
         for task in plan.tasks:
             req = requests[task.request_id]
@@ -92,7 +94,7 @@ def build(bundle, config, lexicon, data, send=None, *, offsets=None, limit=None,
         candidates = [src.synonyms(lexicon) for src in sources]
         hashes = []
         for src, pairs in zip(sources, candidates, strict=True):
-            src.audit.update(extraction_job=base.job_id, lexicon_hash=lexicon_hash,
+            src.audit.update(extraction_job=base.job_id, provider=config.provider, lexicon_hash=lexicon_hash,
                              normalization="NFKC-casefold-no-whitespace-v1",
                              character_metric="SequenceMatcher-no-autojunk", vector_metric="cosine",
                              retrieval=lexicon.model_dump(exclude={"vectors", "aliases", "features"}))
@@ -104,6 +106,8 @@ def build(bundle, config, lexicon, data, send=None, *, offsets=None, limit=None,
             decisions = []
             for stage, objects in src.group(version).items():
                 decisions.extend(review(src, stage, objects, version))
+            src.audit["accounting"] = {r["attempt_id"]: charges[r["attempt_id"]] for r in src.records
+                                       if r["record_type"] == "Attempt"}
             graphs[src.source] = finalize(src, decisions, base)
         report.update(status="complete", graphs=graphs)
     except Paused:

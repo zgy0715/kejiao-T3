@@ -54,7 +54,7 @@ function App() {
           <path d="m6 20 9-15 9 15H6l9 6 9-6" fill="none" stroke="currentColor" strokeWidth="2" />
           <circle cx="6" cy="20" r="4"/><circle cx="15" cy="5" r="4"/><circle cx="24" cy="20" r="4"/>
         </svg>
-        课程知识图谱 <small>PHASE 4</small>
+        课程知识图谱 <small>PHASE 5</small>
       </header>
       <section className="hero">
         <div aria-live="polite">

@@ -39,24 +39,30 @@ def check_vote(stage, refs, data):
 
 
 def judgments(base, source, stage, objects, version):
-    cfg = base.config
+    return judgment_plan(base.config, base.metadata, source, stage, objects, version)
+
+
+def judgment_plan(cfg, context, source, stage, objects, version):
     prompt = GUARD + "\n" + TASKS[stage]
     if stage != "synonym":
         prompt += "判定为 support、contradict 或 insufficient。只列真正支持该判定的原句编号，排除无关引文。"
     prompt += '只输出 JSON {"verdict":"标签","reason":"简短依据","evidence_ids":["所给原句ID"]}。'
-    metadata = dict(base.metadata, source_kind=source, stage=stage, version=version,
+    metadata = dict(context, source_kind=source, stage=stage, version=version,
                     prompt_hash=hashlib.sha256(prompt.encode()).hexdigest(),
                     policy_version=POLICY, objects=objects)
     common = {k: metadata[k] for k in ("course_id", "scope_id", "experiment_id", "group_no",
                                        "prompt_hash", "config_hash", "model", "policy_version")}
     tasks = []
     for key, data in sorted(objects.items()):
-        body = dict(base.tasks[0].body, messages=[
+        body = dict(model=cfg.model, temperature=cfg.temperature, max_tokens=cfg.max_tokens,
+                    response_format={"type": "json_object"}, messages=[
             {"role": "system", "content": prompt},
             {"role": "user", "content": json.dumps(data, ensure_ascii=False, sort_keys=True)}])
+        if cfg.thinking == "disabled":
+            body["thinking"] = {"type": "disabled"}
         refs = sorted(data["evidence"])
         decision, requests = judgment_ids(**common, stage=stage, object_key=key,
-            input_hash=digest([body, source, version, base.metadata]), evidence_ids=refs,
+            input_hash=digest([body, source, version, context]), evidence_ids=refs,
             provider=cfg.provider, model_revision=cfg.model_revision)
         for number, request in enumerate(requests, 1):
             tasks.append(Task(request, None, source, number, key, body, digest(body),

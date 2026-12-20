@@ -57,6 +57,11 @@ def prepared(data):
 
 def verify(path):
     graph = read(path)
+    snap = verify_graph(graph)
+    return dict(snapshot_id=snap["snapshot_id"], counts=graph["counts"], path=str(path.resolve()))
+
+
+def verify_graph(graph):
     records = graph["records"]
     validate_bundle(records)
     snap = records[-1]
@@ -67,7 +72,7 @@ def verify(path):
             or snap["content_hash"] != content or source not in {"ppt", "sub"}
             or snap["snapshot_id"] != stable_id("snapshot", snap["course_id"], [source, content])):
         raise ValueError("invalid graph snapshot or checksum")
-    return dict(snapshot_id=snap["snapshot_id"], counts=graph["counts"], path=str(path.resolve()))
+    return snap
 
 
 def export(data, graphs):

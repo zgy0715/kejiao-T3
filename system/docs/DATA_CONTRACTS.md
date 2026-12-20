@@ -1,6 +1,8 @@
 # 数据契约 1.0
 
-适用工程版本 0.2.0 至 0.5.0。契约版本独立于软件版本。每条记录显式填写 `record_type`、`schema_version: "1.0"` 和 `course_id`。解析时拒绝未知类型、未支持的版本和额外字段。迁移旧数据时需显式转换并保留原始输入。
+适用工程版本 0.2.0 至 0.6.0。契约版本独立于软件版本。每条记录显式填写 `record_type`、`schema_version: "1.0"` 和 `course_id`。解析时拒绝未知类型、未支持的版本和额外字段。迁移旧数据时需显式转换并保留原始输入。
+
+0.6.0 使用 merged Snapshot、Comparison 和 Review 记录。[研究分析包](RESEARCH.md)分别保留两个来源文件及其局部 Concept、Mapping。融合追溯通过来源快照和来源记录 ID 解引用。候选 ID 由比较 ID 和规范键生成，沿用 relation 前缀。Review.page_ids 沿用 asset 引用，页号和具体引文在复核检索清单和 Evidence 中保存。
 
 0.5.0 的[分源试跑文件](SOURCE_GRAPHS.md)使用 `records` 数组保留 1.0 记录，另附计数和过程诊断。完整文件使用 graph verify，单独取出 records 时可使用 validate。
 

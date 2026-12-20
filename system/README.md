@@ -18,6 +18,8 @@
 | `.\.venv\Scripts\python.exe -m kg_pipeline graph estimate` | 按构图提示词和当前候选包离线估算，未提供额外工作量时只算抽取 |
 | `.\.venv\Scripts\python.exe -m kg_pipeline graph demo` | 用合成课件和字幕构建两份试跑图谱，见[自验说明](docs/SOURCE_GRAPHS.md) |
 | `.\.venv\Scripts\python.exe -m kg_pipeline graph verify 文件路径` | 只读检查分源快照记录、引用和内容摘要 |
+| `.\.venv\Scripts\python.exe -m kg_pipeline research demo` | 执行合成双源构图、融合、统计、独立复核与导出，见[研究自验说明](docs/RESEARCH.md) |
+| `.\.venv\Scripts\python.exe -m kg_pipeline research verify 结果目录` | 离线重算研究结果并比对 JSON、CSV 与 SVG |
 | `.\.venv\Scripts\python.exe -m pytest -q` | 独立运行后端测试 |
 | `npm.cmd --prefix webapp run build` | 重新检查类型并构建前端 |
 
