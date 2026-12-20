@@ -2,7 +2,7 @@
 
 基于大模型知识抽取的课程知识图谱系统设计与实现 · 选题三
 
-**Phase 5 · 0.6.0**　支持资料预处理、预算控制、双源三轮构图、融合、差异分析和独立复核。可用合成样例离线生成图谱、统计表和图表，无需密钥或课程原件。网页仍用于环境检查，真实模型与课程实验待验。
+**Phase 6 · 0.7.0**　学习页可查看融合图、双图对照、讲解和原文，记录笔记与掌握度。研究页可查看候选关系、核对指标和导出数据。离线演示使用合成的查找课，无需课程原件和密钥。
 
 ## Windows 快速启动
 
@@ -10,14 +10,18 @@
 
 ```powershell
 .\system\scripts\setup.ps1
+Push-Location system
+.\.venv\Scripts\python.exe -m kg_pipeline web-demo
+Pop-Location
 .\system\scripts\start.ps1
 ```
 
-首次安装需要联网获取软件依赖。浏览器打开 [本地检查页](http://127.0.0.1:5050/)，应显示“本地环境已就绪”。按 Ctrl+C 停止。以后只需执行第二条命令。修改前端后先运行 `system/scripts/check.ps1` 重新构建，或使用开发服务器。
+首次安装需要联网获取软件依赖。浏览器打开 [学习页](http://127.0.0.1:5050/) 选择“二分查找”，或进入[研究页](http://127.0.0.1:5050/insights)。[环境检查](http://127.0.0.1:5050/health) 单独保留。按 Ctrl+C 停止。以后只需执行最后一条启动命令。演示命令会切换该课的试跑指针，历史版本仍可选择。修改前端后先运行 `system/scripts/check.ps1` 重新构建，或使用开发服务器。
 
 ## 工程入口
 
 - [安装、配置、调试与测试](system/README.md)
+- [网页发布、原页预览与浏览器自验](system/docs/WEB.md)
 - [融合、研究分析和 X01 离线自验](system/docs/RESEARCH.md)
 - [分源构图、合成演示与快照校验](system/docs/SOURCE_GRAPHS.md)
 - [模型调用、离线演示和预算控制](system/docs/MODEL_CALLS.md)

@@ -5,13 +5,15 @@ from werkzeug.exceptions import HTTPException
 
 from kg_pipeline.config import ROOT, VERSION, Settings, configure_logging, load_settings
 from kg_pipeline.workspace import missing_folders
+from kg_pipeline.portal.http import portal
 
 WEB_DIST = ROOT / "webapp" / "dist"
 
 
-def create_app(settings: Settings | None = None) -> Flask:
+def create_app(settings: Settings | None = None, *, answer=None, validate=None, similarity=None) -> Flask:
     config = settings or load_settings()
     app = Flask(__name__, static_folder=None)
+    app.register_blueprint(portal(config.data_dir, answer, validate, similarity))
 
     @app.get("/api/health")
     def health():
@@ -24,6 +26,9 @@ def create_app(settings: Settings | None = None) -> Flask:
         return response
 
     @app.get("/")
+    @app.get("/ask")
+    @app.get("/insights")
+    @app.get("/health")
     def index():
         if not (WEB_DIST / "index.html").is_file():
             return jsonify(code="WEB_NOT_BUILT", error="请先在 webapp 中执行 npm run build"), 503

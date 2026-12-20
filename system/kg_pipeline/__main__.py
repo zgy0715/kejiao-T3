@@ -26,6 +26,12 @@ def main(argv: list[str] | None = None) -> int:
     register(commands)
     graph.register(commands)
     research.register(commands)
+    publish = commands.add_parser("publish", help="Verify and publish an offline research package")
+    publish.add_argument("directory", type=Path)
+    publish.add_argument("--review", type=Path)
+    publish.add_argument("--media", type=Path)
+    commands.add_parser("releases", help="List current releases")
+    commands.add_parser("web-demo", help="Publish the synthetic search lesson").add_argument("--media", type=Path)
     args = parser.parse_args(argv)
 
     if args.command in {"schema", "validate"}:
@@ -36,6 +42,19 @@ def main(argv: list[str] | None = None) -> int:
     try:
         settings = load_settings()
         configure_logging(settings)
+        if args.command == "web-demo":
+            import json
+            from .portal.demo import demo
+            print(json.dumps(demo(settings.data_dir, args.media)))
+            return 0
+        if args.command in {"publish", "releases"}:
+            import json
+            from .portal.release import current, publish
+            root = settings.data_dir / "releases"
+            result = (publish(root, args.directory, args.review, args.media) if args.command == "publish"
+                      else [bundle["release"] for bundle in current(root)])
+            print(json.dumps(result, ensure_ascii=False))
+            return 0
         if args.command == "research":
             return research.dispatch(args, settings.data_dir)
         if args.command == "graph":

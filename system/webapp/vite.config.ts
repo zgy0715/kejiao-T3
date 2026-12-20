@@ -10,6 +10,12 @@ export default defineConfig(() => {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid KG_PORT')
   return {
     plugins: [react()],
+    build: {
+      rollupOptions: {output: {manualChunks(id) {
+        if (id.includes('/echarts/') || id.includes('/zrender/')) return 'graph'
+        if (id.includes('/@xyflow/')) return 'chapters'
+      }}},
+    },
     server: {
       host: '127.0.0.1',
       port: 5173,

@@ -1,6 +1,6 @@
 # Phase 5 图谱融合与研究分析
 
-工程 0.6.0，规则 research-1。当前输入是 [Phase 4 的最终试跑快照](SOURCE_GRAPHS.md)。命令从 system 目录执行。网页仍只做环境检查，研究命令没有联网开关，不加载密钥。
+工程 0.6.0，规则 research-1。当前输入是 [Phase 4 的最终试跑快照](SOURCE_GRAPHS.md)。命令从 system 目录执行。Phase 6 的[网页入口](WEB.md)可读取校验后的研究包。研究命令没有联网开关，不加载密钥。
 
 ## 离线自验
 

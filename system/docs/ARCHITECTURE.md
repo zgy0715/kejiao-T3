@@ -33,16 +33,17 @@ trial.json + offsets.jsonl
 
 - `kg_pipeline/config.py` 从本工程读取版本与本地配置，校验端口、路径和日志级别。日志输出到控制台。
 - `kg_pipeline/workspace.py` 负责受控数据目录的创建与缺项检测。只有显式初始化会创建目录。
-- `kg_pipeline/__main__.py` 提供 init、doctor、validate、schema、prepare、llm、graph、research、版本与命令帮助。命令行与 HTTP 共用目录检查逻辑。
-- `app.py` 通过 create_app 创建 Flask 应用。只提供健康检查、构建后的首页和 assets 资源。未注册的接口与不支持的方法返回带 code、error 的 JSON。
-- `webapp/src` 使用 React 18 和 TypeScript。浏览器读取健康状态，显示连接失败、目录缺项或就绪，并支持重试。图形为装饰性示意，页面不加载课程数据。
+- `kg_pipeline/__main__.py` 提供 init、doctor、validate、schema、prepare、llm、graph、research、web-demo、publish、releases、版本与命令帮助。命令行与 HTTP 共用目录检查逻辑。
+- `app.py` 通过 create_app 创建 Flask 应用。挂载 portal 蓝图，同源提供学习、研究、问答、健康检查页和 assets 资源。未注册的接口与不支持的方法返回带 code、error 的 JSON。
+- `webapp/src` 使用 React 18 和 TypeScript。Portal 先发现版本，Learn 以 ECharts 展示关系，React Flow 提供章节导航。Sources 展示原文、媒体与问答，Notes 只写浏览器本地存储。Research 读取冻结指标与候选。每次查询按 URL 关联结果，切换对象中止旧请求。
+- `kg_pipeline/portal` 的 release 重算校验研究包并绑定可选复核，cards 生成经校验的引用卡、排序依据与坐标。http 校验课程和视图，query 统一筛选、排序与分页，media 限制文件范围及校时，question 控制检索和整次回退，insights 从同一版本投影研究结果。详见[发布与自验](WEB.md)。
 
 ## 请求与文件访问
 
 开发环境由 Vite 将 /api 转发至 Flask。构建后由 Flask 同源提供首页和静态资源。GET /api/health 返回如下结果。
 
 ```json
-{"status":"ok","version":"0.6.0","data_ready":true}
+{"status":"ok","version":"0.7.0","data_ready":true}
 ```
 
 status 表示接口可响应，data_ready 只表示目录存在，响应不包含机器路径或凭据。网页请求不会创建目录、运行抽取或调用模型。旧版 /api/build 未注册。
@@ -51,4 +52,4 @@ status 表示接口可响应，data_ready 只表示目录存在，响应不包�
 
 init 在配置的数据根目录下创建 manifests、raw、processed、runs、mappings、snapshots、indexes、releases 和 previews。各目录分别存放清单、受控原件、处理片段、任务记录、映射、快照、索引、发布清单和预览。当前目录为空也可启动。
 
-分源构图仅生成 trial 快照。后续 HTTP 查询按课程、用途和发布版本读取。模型调用、布局、统计和发布在网页请求之外执行。
+分源构图仅生成 trial 快照。HTTP 查询按课程、用途和发布版本读取。常用布局和统计在发布前生成，历史布局或自定义邻居数缺少坐标时按相同规则补算。浏览器不启动批任务。

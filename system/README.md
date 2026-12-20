@@ -5,6 +5,9 @@
 | 命令 | 用途 |
 |---|---|
 | `.\scripts\setup.ps1` | 按 uv.lock、package-lock.json 安装依赖，初始化目录并执行完整检查 |
+| `.\.venv\Scripts\python.exe -m kg_pipeline web-demo` | 在本机发布合成查找课，见[学习与研究入口](docs/WEB.md) |
+| `.\.venv\Scripts\python.exe -m kg_pipeline publish 研究结果目录` | 校验来源、研究包和学习卡后切换试跑版本，可附加 --review 与 --media |
+| `.\.venv\Scripts\python.exe -m kg_pipeline releases` | 只读列出当前发布 |
 | `.\scripts\start.ps1` | 在本机启动 Flask，提供已构建页面与接口 |
 | `.\scripts\check.ps1` | 运行 pytest、TypeScript 类型检查、Vite 构建与 doctor |
 | `.\.venv\Scripts\python.exe -m kg_pipeline --help` | 查看可用子命令 |
@@ -49,6 +52,7 @@ npm --prefix webapp ci --ignore-scripts
 .venv/bin/python -m pytest -q
 npm --prefix webapp run build
 .venv/bin/python -m kg_pipeline doctor
+.venv/bin/python -m kg_pipeline web-demo
 .venv/bin/python app.py
 ```
 

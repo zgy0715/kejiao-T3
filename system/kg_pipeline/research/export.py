@@ -84,6 +84,12 @@ def render(graphs, report):
 def verify(directory):
     graphs = [read(directory / name) for name in ("ppt.json", "sub.json") if (directory / name).is_file()]
     report = analyze(*graphs)
+    # Version 0.6 used this same research policy. Reproduce the original producer
+    # label only when the content-addressed directory matches that version.
+    if report["version"] != "0.6.0":
+        previous = dict(report, version="0.6.0")
+        if directory.resolve().name == digest(previous)[:24]:
+            report = previous
     for name, data in render(graphs, report).items():
         if (directory / name).read_bytes() != data:
             raise ValueError("recalculation mismatch in " + name)

@@ -1,0 +1,327 @@
+"""Request selection always resolves one immutable release."""
+
+from flask import Blueprint, abort, request
+
+from .cards import positions
+from .query import evidence, filtered, number, page, search
+from .release import current, read
+
+
+def metadata(bundle):
+    release = bundle["release"]
+    report = bundle["report"]
+    snap = report["snapshot"]
+    views = dict(merged=snap["snapshot_id"], ppt=None, sub=None)
+    for r in bundle["records"]:
+        if r["record_type"] == "Snapshot":
+            views[r["source_kind"]] = r["snapshot_id"]
+    return dict(release, views=views, chapters=snap["chapter_ids"], redirects=report["redirects"])
+
+
+def select(root, args):
+    if any(
+        k in args and not isinstance(args[k], str)
+        for k in ("course", "release_id", "view", "source", "snapshot_id", "purpose", "comparison_id")
+    ):
+        abort(400)
+    rid = args.get("release_id")
+    if rid:
+        bundle = read(root, rid)
+    else:
+        choices = [
+            b
+            for b in current(root)
+            if args.get("course", b["release"]["course_id"]) == b["release"]["course_id"]
+            and args.get("purpose", b["release"]["purpose"]) == b["release"]["purpose"]
+        ]
+        if not choices:
+            abort(404)
+        bundle = min(
+            choices, key=lambda b: ["learning", "trial", "experiment"].index(b["release"]["purpose"])
+        )
+    meta = metadata(bundle)
+    source = args.get("source")
+    alias = "merged" if source == "mixed" else source
+    view = args.get("view", alias or "merged")
+    if view not in meta["views"] or (source is not None and alias != view):
+        abort(400)
+    sid = meta["views"][view]
+    if (
+        not sid
+        or args.get("snapshot_id", sid) != sid
+        or args.get("course", meta["course_id"]) != meta["course_id"]
+        or args.get("purpose", meta["purpose"]) != meta["purpose"]
+        or ("comparison_id" in args and args["comparison_id"] not in meta["comparison_ids"])
+    ):
+        abort(409)
+    return bundle, dict(
+        course=meta["course_id"],
+        release_id=meta["release_id"],
+        view=view,
+        snapshot_id=sid,
+        coverage=meta["coverage"],
+        purpose=meta["purpose"],
+    )
+
+
+def graph_data(bundle, view):
+    nodes = []
+    for node in bundle["nodes"]:
+        sources = [s for s in node["roles"] if view in ("merged", s)]
+        if not sources:
+            continue
+        names = list(dict.fromkeys(name for s in sources for name in node["names"][s]))
+        nodes.append(
+            dict(
+                node,
+                names=names,
+                name=names[0],
+                roles={s: node["roles"][s] for s in sources},
+                explained=any(node["roles"][s] == "explained" for s in sources),
+            )
+        )
+    edges = []
+    for edge in bundle["report"]["edges"]:
+        sources = [s["source"] for s in edge["sources"] if view in ("merged", s["source"])]
+        if sources:
+            edges.append(
+                dict(
+                    id=edge["id"],
+                    key=edge["key"],
+                    state=edge["state"],
+                    conflicts=edge["conflicts"],
+                    sources=sources,
+                )
+            )
+    return nodes, edges
+
+
+def card(bundle, cid, view):
+    result = []
+    for bid in bundle["cards"].get(cid, {}).get("blocks", []):
+        block = bundle["blocks"][bid]
+        source = next(k for k, v in metadata(bundle)["views"].items() if v == block["source_snapshot_id"])
+        if view in ("merged", source):
+            result.append(dict(source=source, text=block["text"], evidence_id=block["evidence_ids"][0]))
+    return dict(blocks=result, missing_fields=["example"] if result else ["explanation"])
+
+
+def portal(data, answer, validate, similarity):
+    api = Blueprint("portal", __name__, url_prefix="/api")
+    root = data / "releases"
+
+    @api.before_request
+    def check_parameters():
+        if any(len(request.args.getlist(k)) != 1 for k in request.args):
+            abort(400)
+        if "limit" in request.args:
+            number(request.args["limit"], 500)
+
+    @api.after_request
+    def private(response):
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
+
+    @api.errorhandler(FileNotFoundError)
+    def missing(error):
+        return dict(code="MISSING_RELEASE", error="版本不存在，请重新加载"), 404
+
+    @api.errorhandler(KeyError)
+    @api.errorhandler(ValueError)
+    def invalid(error):
+        return dict(code="INVALID_RELEASE", error="发布校验失败，请检查本地版本"), 409
+
+    @api.get("/meta")
+    def meta():
+        if "release_id" in request.args:
+            return dict(courses=[metadata(read(root, request.args["release_id"]))])
+        choices = current(root)
+        if request.args.get("history") == "1":
+            ids = {b["release"]["release_id"] for b in choices}
+            for file in sorted(root.glob("*.json")):
+                if len(file.stem) == 64 and not file.stem.startswith("current-"):
+                    from ..llm.storage import load
+
+                    rid = load(file)["release"]["release_id"]
+                    if rid not in ids:
+                        choices.append(read(root, rid))
+        return dict(courses=[metadata(b) for b in choices])
+
+    @api.get("/search")
+    def lookup():
+        bundle, info = select(root, request.args)
+        nodes, _ = graph_data(bundle, info["view"])
+        matches = search(bundle, nodes, request.args, info["view"])
+        return dict(info, **page(matches, info, request.args, "search"))
+
+    @api.get("/graph")
+    @api.get("/node")
+    @api.get("/concepts/<cid>")
+    @api.get("/concepts/<cid>/relations")
+    def graph(cid=None):
+        args = request.args
+        bundle, info = select(root, args)
+        view = info["view"]
+        nodes, edges = graph_data(bundle, view)
+        cid = cid or args.get("concept_id")
+        if request.path == "/api/node" and not cid:
+            matches = [n for n in nodes if args.get("name") in n["names"]]
+            if not matches:
+                abort(404)
+            if len(matches) > 1:
+                return dict(info, candidates=matches)
+            cid = matches[0]["id"]
+        nodes, edges, featured = filtered(bundle, nodes, edges, args, cid)
+        info.update(
+            featured_relations=featured,
+            total=len(edges),
+            filters={k: args.get(k) for k in ("chapter", "source_state", "relation_type")},
+        )
+        if request.path.endswith("/relations"):
+            return dict(info, **page(edges, info, args, cid))
+        if request.path != "/api/graph":
+            node = next(n for n in nodes if n["id"] == cid)
+            content = card(bundle, cid, view)
+            refs = [b["evidence_id"] for b in content["blocks"]]
+            return dict(
+                info,
+                node=node,
+                learning_card=content,
+                evidence=evidence(bundle, refs, view),
+                relations=edges[:3],
+            )
+        neighbours = list(dict.fromkeys(k for e in edges for k in e["key"][::2] if k != cid))
+        if cid:
+            visible = neighbours[: number(args.get("neighbours", 8), 10000)]
+            keep = set(visible) | {cid}
+            slots = bundle.get("slots", {}).get(str(len(visible)))
+            if slots is None:  # Historical layouts and custom expansion sizes.
+                slots = positions(len(visible))
+            coords = dict(zip(visible, slots, strict=True))
+            coords[cid] = (0, 0)
+            nodes = [dict(n, x=coords[n["id"]][0], y=coords[n["id"]][1]) for n in nodes if n["id"] in keep]
+            edges = [e for e in edges if set(e["key"][::2]) <= keep]
+        if "limit" in args or "cursor" in args:
+            batch = page(edges, info, args, ["graph", cid])
+            edges = batch["items"]
+            endpoints = {k for e in edges for k in e["key"][::2]} | {cid}
+            nodes = [n for n in nodes if n["id"] in endpoints]
+            info.update(batch)
+        return dict(
+            info,
+            nodes=nodes,
+            edges=edges,
+            neighbour_total=len(neighbours),
+            truncated=bool(cid and len(nodes) < len(neighbours) + 1),
+        )
+
+    @api.get("/relations/<rid>/evidence")
+    def proof(rid):
+        bundle, info = select(root, request.args)
+        for edge in bundle["report"]["edges"]:
+            if edge["id"] == rid:
+                items = [
+                    dict(item, condition=g["condition"])
+                    for s in edge["sources"]
+                    if info["view"] in ("merged", s["source"])
+                    for g in s["groups"]
+                    for item in evidence(bundle, g["evidence_ids"], s["source"])
+                ]
+                if items:
+                    candidate = next(
+                        (
+                            c["id"]
+                            for c in bundle["report"].get("candidates", [])
+                            if c["key"] == edge["key"]
+                        ),
+                        None,
+                    )
+                    review = next(
+                        (
+                            r
+                            for r in (bundle["review"] or {}).get("reviews", [])
+                            if r["candidate_id"] == candidate
+                        ),
+                        None,
+                    )
+                    return dict(
+                        info,
+                        items=items,
+                        key=edge["key"],
+                        conflicts=edge["conflicts"],
+                        review_verdict=review["verdict"] if review else None,
+                        review_status=review["status"] if review else "pending" if candidate else None,
+                        review_evidence=evidence(bundle, review["quotes"], "ppt")
+                        if review and info["view"] == "merged"
+                        else [],
+                    )
+        abort(404)
+
+    @api.get("/snapshots/<sid>")
+    @api.get("/runs")
+    @api.get("/runs/<run>")
+    def records(sid=None, run=None):
+        bundle, info = select(root, request.args)
+        if sid:
+            for snap in [bundle["report"]["snapshot"], *bundle["records"]]:
+                if snap["record_type"] == "Snapshot" and snap["snapshot_id"] == sid:
+                    return dict(info, snapshot=snap)
+            abort(404)
+        rows = [
+            r
+            for r in bundle["records"]
+            if r["record_type"] == "Run"
+            and all(
+                str(r[k]) == request.args[k]
+                for k in ("source_kind", "replicate_no", "scope_id", "experiment_id", "group_no")
+                if k in request.args
+            )
+        ]
+        if run:
+            for r in rows:
+                if r["run_id"] == run:
+                    return dict(info, run=r)
+            abort(404)
+        return dict(info, **page(rows, info, request.args, "runs"))
+
+    @api.get("/metrics")
+    @api.get("/insights")
+    @api.get("/export")
+    @api.get("/comparisons")
+    @api.get("/comparisons/<comparison>")
+    def research(comparison=None):
+        from .insights import download, insights
+
+        bundle, info = select(root, request.args)
+        if request.path == "/api/export":
+            return download(bundle, info, request.args.get("format", "json"))
+        result = insights(bundle)
+        comp = result["comparison"]
+        if comparison:
+            if not comp or comp["comparison_id"] != comparison:
+                abort(404)
+            rows = result.pop("candidates")
+            return dict(info, **result, **page(rows, info, request.args, comparison))
+        if request.path == "/api/comparisons":
+            return dict(info, items=[comp] if comp else [], unavailable=result["unavailable"])
+        return dict(info, **result)
+
+    @api.get("/media/<aid>")
+    def media(aid):
+        from .media import serve
+
+        bundle, _ = select(root, request.args)
+        return serve(data / "raw", bundle["media"], aid)
+
+    @api.post("/question")
+    def question():
+        from .question import ask
+
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            abort(400)
+        bundle, info = select(root, body)
+        nodes, edges = graph_data(bundle, info["view"])
+        return ask(bundle, info, nodes, body, answer, validate, similarity)
+
+    return api
