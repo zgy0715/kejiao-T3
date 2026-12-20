@@ -15,6 +15,9 @@
 | `.\.venv\Scripts\python.exe -m kg_pipeline prepare` | 根据本地计划生成资料清单、分段、原文位置和质量报告，详见[预处理说明](docs/PREPARATION.md) |
 | `.\.venv\Scripts\python.exe -m kg_pipeline llm estimate` | 离线估算当前开发候选包的请求量和重试上界 |
 | `.\.venv\Scripts\python.exe -m kg_pipeline llm demo` | 使用合成输入验证调用与回放，详见[模型调用说明](docs/MODEL_CALLS.md) |
+| `.\.venv\Scripts\python.exe -m kg_pipeline graph estimate` | 按构图提示词和当前候选包离线估算，未提供额外工作量时只算抽取 |
+| `.\.venv\Scripts\python.exe -m kg_pipeline graph demo` | 用合成课件和字幕构建两份试跑图谱，见[自验说明](docs/SOURCE_GRAPHS.md) |
+| `.\.venv\Scripts\python.exe -m kg_pipeline graph verify 文件路径` | 只读检查分源快照记录、引用和内容摘要 |
 | `.\.venv\Scripts\python.exe -m pytest -q` | 独立运行后端测试 |
 | `npm.cmd --prefix webapp run build` | 重新检查类型并构建前端 |
 

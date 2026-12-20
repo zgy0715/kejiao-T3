@@ -34,7 +34,7 @@ def new_state(plan):
     for task in plan.tasks:
         base = dict(course_id=meta["course_id"], schema_version="1.0", status="pending",
                     run_id=task.run_id, config_hash=meta["config_hash"])
-        if task.run_id not in runs:
+        if task.run_id and task.run_id not in runs:
             run = dict(base, record_type="Run", source_kind=task.source, replicate_no=task.number,
                        started_at=None, finished_at=None, request_attempts=0,
                        token_usage=dict(input_tokens=0, output_tokens=0),
@@ -42,8 +42,8 @@ def new_state(plan):
                                               "dataset_version", "prompt_hash", "model")})
             validate_record(run)
             runs[task.run_id] = run
-        request = dict(base, record_type="Request", request_id=task.request_id, stage="extraction",
-                       object_key=task.chunk_id, decision_id=None, vote_no=task.number,
+        request = dict(base, record_type="Request", request_id=task.request_id, stage=task.stage,
+                       object_key=task.chunk_id, decision_id=task.decision_id, vote_no=task.number,
                        input_hash=task.input_hash, accepted_attempt_id=None)
         validate_record(request)
         requests[task.request_id] = request
@@ -60,7 +60,7 @@ class ProviderError(Exception):
         super().__init__(code)
 
 
-def _content(reply, text):
+def _content(reply, task):
     try:
         choice = reply["choices"][0]
         message = choice["message"]
@@ -70,6 +70,10 @@ def _content(reply, text):
         if not isinstance(raw, str):
             raise ValueError
         result = json.loads(raw, parse_constant=reject_constant, object_pairs_hook=unique_object)
+        if task.validate:
+            task.validate(result)
+            return result
+        text = task.body["messages"][1]["content"]
         if not isinstance(result, dict) or set(result) != {"items"} or not isinstance(result["items"], list):
             raise ValueError
         for item in result["items"]:
@@ -104,7 +108,20 @@ def _attempt(state, task, config, directory, send):
         charge.update(state="actual", amount_cny=money(config.price(inputs, outputs)))
         if inputs > config.input_token_cap or outputs > config.max_tokens:
             raise ProviderError("usage_exceeds_cap", False)
-        payload = _content(response, task.body["messages"][1]["content"])
+        try:
+            payload = _content(response, task)
+        except ProviderError as exc:
+            if task.validate:
+                # Isolate model text only. Never cache headers, credentials or a usable response ref.
+                try:
+                    raw = response["choices"][0]["message"]["content"]
+                except (TypeError, KeyError, IndexError):
+                    raw = None
+                name = f"rejected-{len(state['attempts'])}.json"
+                save(directory / name, dict(request_id=task.request_id, invalid_reason=exc.code,
+                                            content=raw if isinstance(raw, str) else None))
+                charge["rejected_ref"] = name
+            raise
     except (TimeoutError, OSError) as exc:
         attempt["error"] = "timeout" if isinstance(exc, TimeoutError) else "transport_error"
     except ProviderError as exc:
@@ -112,7 +129,7 @@ def _attempt(state, task, config, directory, send):
     else:
         name = f"a{len(state['attempts'])}.json"
         save(directory / name, payload)
-        charge.update(response_hash=digest(payload), empty=not payload["items"])
+        charge.update(response_hash=digest(payload), empty=payload.get("items") == [])
         attempt["response_ref"] = name
         req.update(status="complete", accepted_attempt_id=attempt["attempt_id"])
     if attempt["error"]:
@@ -169,7 +186,7 @@ def execute(plan, root, send, *, limit=None, request_id=None, progress=None):
                     continue
                 if limit is not None and completed >= limit:
                     return commit("limit")
-                run = state["runs"][task.run_id]
+                run = state["runs"].get(task.run_id)
                 used = sum(a["request_id"] == task.request_id for a in state["attempts"])
                 # An explicit single-item rerun gets one new attempt, preserving prior charges.
                 allowance = 1 if request_id else config.retries + 1 - used
@@ -184,18 +201,21 @@ def execute(plan, root, send, *, limit=None, request_id=None, progress=None):
                     if digest(task.body) != task.input_hash:
                         raise ValueError("request changed after planning")
                     started = now()
-                    run.update(started_at=run["started_at"] or started, finished_at=None)
+                    if run:
+                        run.update(started_at=run["started_at"] or started, finished_at=None)
                     req["status"] = "running"
-                    aid = stable_id("attempt", run["course_id"], [task.request_id, used+retry+1])
+                    course = req["course_id"]
+                    aid = stable_id("attempt", course, [task.request_id, used+retry+1])
                     state["attempts"].append(dict(record_type="Attempt", schema_version="1.0",
-                        course_id=run["course_id"], request_id=task.request_id, attempt_id=aid,
+                        course_id=course, request_id=task.request_id, attempt_id=aid,
                         provider_request_id=None, started_at=started, finished_at=None,
                         usage=dict(input_tokens=0, output_tokens=0), error=None, response_ref=None,
                         cache_hit=False))
                     state["accounting"][aid] = dict(state="reserved", amount_cny=money(reserve))
                     commit("running")
                     retryable = _attempt(state, task, config, directory, send)
-                    run["finished_at"] = state["attempts"][-1]["finished_at"]
+                    if run:
+                        run["finished_at"] = state["attempts"][-1]["finished_at"]
                     error = state["attempts"][-1]["error"]
                     if error in ("missing_usage", "usage_exceeds_cap"):
                         state["blocked"] = error

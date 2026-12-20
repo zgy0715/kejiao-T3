@@ -68,15 +68,17 @@ def records(root, job_id):
 def replay(root, job_id):
     directory = folder(root, job_id)
     state = load(directory / "state.json")
-    attempts = {a["attempt_id"]: a for a in state["attempts"]}
+    attempts = {a["attempt_id"]: (i, a) for i, a in enumerate(state["attempts"], 1)}
+    if len(attempts) != len(state["attempts"]):
+        raise ValueError("duplicate attempt identity")
     results = {}
     for key, req in state["requests"].items():
         accepted = req["accepted_attempt_id"]
         if not accepted:
             continue
-        attempt = attempts[accepted]
+        position, attempt = attempts[accepted]
         name = attempt["response_ref"]
-        if (not name or not re.fullmatch(r"a[0-9]+\.json", name) or attempt["request_id"] != key
+        if (name != f"a{position}.json" or attempt["request_id"] != key or req["request_id"] != key
                 or attempt["error"] or attempt["cache_hit"] or req["status"] != "complete"):
             raise ValueError("invalid accepted attempt")
         content = load(directory / name)
@@ -105,10 +107,11 @@ def checkpoint(directory, state, reason, budget, previous):
         run.update(request_attempts=0, token_usage={"input_tokens": 0, "output_tokens": 0})
     for attempt in attempts:
         key = attempt["request_id"]
-        run = runs[requests[key]["run_id"]]
-        run["request_attempts"] += 1
-        for token, amount in attempt["usage"].items():
-            run["token_usage"][token] += amount
+        run = runs.get(requests[key]["run_id"])
+        if run:
+            run["request_attempts"] += 1
+            for token, amount in attempt["usage"].items():
+                run["token_usage"][token] += amount
         charge = costs[attempt["attempt_id"]]
         value = Decimal(charge["amount_cny"])
         if charge["state"] == "reserved":
@@ -134,6 +137,11 @@ def checkpoint(directory, state, reason, budget, previous):
     status_name = "complete" if complete else reason if reason in ("running", "cancelled") else "incomplete"
     sources = {}
     for source in ("ppt", "sub"):
+        if not runs and state["metadata"].get("source_kind") == source:
+            sources[source] = dict(attempts=len(attempts), complete_rounds=0,
+                                   **{k: sum(a["usage"][k] for a in attempts)
+                                      for k in ("input_tokens", "output_tokens")})
+            continue
         group = [r for r in runs.values() if r["source_kind"] == source]
         sources[source] = dict(attempts=sum(r["request_attempts"] for r in group),
                                complete_rounds=sum(r["status"] == "complete" for r in group),

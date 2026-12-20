@@ -9,6 +9,7 @@ from .workspace import initialize, missing_folders
 
 def main(argv: list[str] | None = None) -> int:
     from .llm.cli import dispatch, register
+    from .graph import cli as graph
 
     parser = argparse.ArgumentParser(prog="python -m kg_pipeline", description="Course graph toolkit")
     parser.add_argument("--version", action="version", version=VERSION)
@@ -22,6 +23,7 @@ def main(argv: list[str] | None = None) -> int:
     preparation.add_argument("--root", type=Path, default=ROOT.parent)
     preparation.add_argument("--plan", type=Path, help="Local JSON plan with course and segment mappings")
     register(commands)
+    graph.register(commands)
     args = parser.parse_args(argv)
 
     if args.command in {"schema", "validate"}:
@@ -32,6 +34,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         settings = load_settings()
         configure_logging(settings)
+        if args.command == "graph":
+            return graph.dispatch(args, settings.data_dir)
         if args.command == "llm":
             return dispatch(args, settings.data_dir)
         if args.command == "prepare":

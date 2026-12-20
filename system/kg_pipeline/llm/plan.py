@@ -1,5 +1,6 @@
 """Deterministic requests for a single, bounded trial. No provider access here."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
 import hashlib
@@ -73,12 +74,15 @@ def digest(value):
 @dataclass(frozen=True)
 class Task:
     request_id: str
-    run_id: str
+    run_id: str | None
     source: str
     number: int
     chunk_id: str
     body: dict
     input_hash: str
+    validate: Callable[[dict], None] | None = None
+    stage: str = "extraction"
+    decision_id: str | None = None
 
     @property
     def input_bytes(self):

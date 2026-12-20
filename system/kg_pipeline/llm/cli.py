@@ -75,6 +75,20 @@ def _progress(value):
           file=sys.stderr, flush=True)
 
 
+def online_sender(config):
+    if (config.account in {"demo", "graph-demo"} or config.provider in {"unconfigured", "synthetic"}
+            or config.model == "unconfigured" or not config.endpoint):
+        raise ValueError("configure a provider, model, HTTPS endpoint and separate account")
+    if config.reserve is None or config.budget_cny is None or float(config.budget_cny) <= 0:
+        def blocked(*_):
+            raise ValueError("unpriced request blocked")
+        return blocked
+    key = os.environ.get("KG_LLM_API_KEY")
+    if key is None:
+        key = dotenv_values(ROOT / ".env.local", interpolate=False).get("KG_LLM_API_KEY")
+    return ChatClient(config.endpoint, key)
+
+
 def _dispatch(args, data):
     root = data / "runs"
     if args.action in {"status", "replay", "cancel", "records"}:
@@ -107,18 +121,7 @@ def _dispatch(args, data):
         if args.action == "estimate":
             _output(estimate(plan_trial(bundle, config), read(args.workload) if args.workload else None))
             return 0
-        if (config.account == "demo" or config.provider in {"unconfigured", "synthetic"}
-                or config.model == "unconfigured" or not config.endpoint):
-            raise ValueError("configure a provider, model, HTTPS endpoint and separate account")
-        if config.reserve is None or config.budget_cny is None or float(config.budget_cny) <= 0:
-            # Log blocked runs without requiring a secret to be present.
-            def sender(*_):
-                raise ValueError("unpriced request blocked")
-        else:
-            key = os.environ.get("KG_LLM_API_KEY")
-            if key is None:
-                key = dotenv_values(ROOT / ".env.local", interpolate=False).get("KG_LLM_API_KEY")
-            sender = ChatClient(config.endpoint, key)
+        sender = online_sender(config)
     if args.limit is not None and args.limit < 1:
         raise ValueError("limit must be positive")
     plan = plan_trial(bundle, config)

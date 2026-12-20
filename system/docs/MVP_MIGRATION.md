@@ -16,6 +16,10 @@
 
 独立实现模型调用模块。未迁移旧版客户端、令牌、响应缓存或供应商默认参数。FR03、FR10 通过 test_llm_plan、test_llm_execution、test_llm_http、test_llm_recovery 与 test_llm_cli 的合成测试检查。外部供应商兼容性仍待核实。
 
+## Phase 4
+
+独立实现分源构图，未迁入旧版抽取代码、模型响应或图谱。FR03、FR04、FR10 复用正式版原文映射和请求账本。test_graph_build 与 test_graph_cli 检查跨片段重复、别名投票、逆向关系、语义冲突和断点恢复。
+
 ## 迁移顺序
 
 1. 先以样例检查 PPT、字幕解析和原句定位，再决定可复用范围。
