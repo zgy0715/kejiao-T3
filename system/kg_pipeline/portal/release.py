@@ -21,6 +21,10 @@ def publish(root, directory, review_path, media_path):
             if (directory / f"{s}.json").is_file()
         ]
         comparison = report["comparison"]
+        if report["purpose"] != "trial":
+            planned = {k for k, v in report["coverage"].items() if v == "complete"}
+            if {src.kind for src in inputs} != planned:
+                raise ValueError("incomplete frozen publication")
         snap = report["snapshot"]
         course = snap["course_id"]
         extra = [snap] + ([comparison] if comparison else [])
@@ -82,8 +86,13 @@ def publish(root, directory, review_path, media_path):
             save(path, bundle)
         if read(root, rid) != bundle:
             raise ValueError("release collision")
-        scope = digest(release["scope_id"]) if release["purpose"] == "experiment" else "course"
-        save(root / f"current-{course}-{release['purpose']}-{scope}.json", rid)
+        # Keep the pointer short enough for nested Windows workspaces.
+        experiment = release["purpose"] == "experiment"
+        scope = digest(release["scope_id"])[:24] if experiment else "course"
+        pointer = root / f"current-{course}-{release['purpose']}-{scope}.json"
+        if experiment and pointer.exists() and read(root, load(pointer))["release"]["scope_id"] != release["scope_id"]:
+            raise ValueError("experiment scope collision")
+        save(pointer, rid)
         return release
     except (KeyError, IndexError, TypeError, AttributeError) as exc:
         raise ValueError("invalid publication input") from exc

@@ -131,11 +131,28 @@ def portal(data, answer, validate, similarity):
     def invalid(error):
         return dict(code="INVALID_RELEASE", error="发布校验失败，请检查本地版本"), 409
 
+    @api.get("/materials")
+    def materials():
+        from .materials import reader
+
+        return reader(data)[0]
+
+    @api.get("/materials/<version>/pages/<int:page_no>")
+    def preview(version, page_no):
+        from .materials import reader
+        from .media import serve
+
+        public, images = reader(data)
+        if public.get("version") != version:
+            abort(404)
+        return serve(data / "raw", images, str(page_no))
+
     @api.get("/meta")
     def meta():
         if "release_id" in request.args:
             return dict(courses=[metadata(read(root, request.args["release_id"]))])
         choices = current(root)
+        active = [b["release"]["release_id"] for b in choices]
         if request.args.get("history") == "1":
             ids = {b["release"]["release_id"] for b in choices}
             for file in sorted(root.glob("*.json")):
@@ -145,7 +162,8 @@ def portal(data, answer, validate, similarity):
                     rid = load(file)["release"]["release_id"]
                     if rid not in ids:
                         choices.append(read(root, rid))
-        return dict(courses=[metadata(b) for b in choices])
+        return dict(courses=[metadata(b) for b in choices], current=active,
+                    materials=(data / "indexes/reader.json").is_file())
 
     @api.get("/search")
     def lookup():

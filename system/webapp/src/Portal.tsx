@@ -4,6 +4,7 @@ import { useData, courseName, url, pin, type Graph, type Meta } from './api'
 import { Learn } from './Learn'
 import { Research } from './Research'
 import { Ask } from './Sources'
+import { Materials } from './Materials'
 import './style.css'
 
 const query = new URLSearchParams(location.search)
@@ -25,12 +26,15 @@ function Course({ meta }: { meta: Meta }) {
 }
 
 function App() {
-  const { data, error } = useData<{ courses: Meta[] }>('/api/meta?history=1')
+  const { data, error } = useData<{ courses: Meta[]; current: string[]; materials: boolean }>('/api/meta?history=1')
   const courses = data?.courses || []
+  const current = courses.filter((c) => data?.current.includes(c.release_id))
+  const reading = route === '/materials'
   const rid = query.get('release_id')
   const meta = rid
     ? courses.find((c) => c.release_id === rid)
-    : courses.find((c) => c.purpose === 'learning') || courses[0]
+    : current.find((c) => c.purpose === (route === '/insights' ? 'experiment' : 'learning')) ||
+      current.find((c) => c.purpose === 'trial') || current[0]
   const p: Record<string, string> = meta ? pin(meta) : {}
   return (
     <>
@@ -48,16 +52,17 @@ function App() {
           课程知识图谱
         </a>
         <nav>
-          <a className={route !== '/insights' ? 'on' : ''} href={url('/', p)}>
+          <a className={!reading && route !== '/insights' ? 'on' : ''} href={reading ? '/' : url('/', p)}>
             学习
           </a>
-          <a className={route === '/insights' ? 'on' : ''} href={url('/insights', p)}>
+          <a className={route === '/insights' ? 'on' : ''} href={reading ? '/insights' : url('/insights', p)}>
             研究
           </a>
+          {(reading || data?.materials) && <a className={reading ? 'on' : ''} href="/materials">课程资料</a>}
         </nav>
-        {meta && (
+        {!reading && meta && (
           <div className="course">
-            {meta.purpose === 'trial' && <span className="trial">试跑</span>}
+            <span className="trial">{meta.purpose === 'trial' ? '试跑' : meta.purpose === 'learning' ? '学习版' : '实验版'}</span>
             <select
               aria-label="课程与版本"
               value={meta.release_id}
@@ -67,7 +72,8 @@ function App() {
             >
               {courses.map((c) => (
                 <option key={c.release_id} value={c.release_id}>
-                  {courseName(c)} ·{' '}
+                  {courseName(c)} · {c.purpose === 'experiment' ? '实验 ' : c.purpose === 'learning' ? '学习 ' : '试跑 '}
+                  {!current.includes(c) && '历史 '}
                   {c.scope_id.endsWith('demo')
                     ? (c.scope_id.endsWith(':search-demo')?'查找样例 ':'合成小图 ') + c.release_id.slice(-5)
                     : c.release_id.slice(-6)}
@@ -77,7 +83,7 @@ function App() {
           </div>
         )}
       </header>
-      {meta ? (
+      {reading ? <Materials /> : meta ? (
         <Course meta={meta} />
       ) : (
         <main className="reader">

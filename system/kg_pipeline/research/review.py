@@ -124,8 +124,7 @@ def summary(reviews, report):
                 not_found_cross=split, cross_delta_pp=delta(split, report["statistics"]["shared_cross"]))
 
 
-def review(*graphs, data, config, send=None, limit=None, request_id=None):
-    """Run only through an injected sender. Without one, return pending or replayed reviews."""
+def _prepare(graphs, data, config):
     from . import analyze
 
     report = analyze(*graphs)
@@ -146,9 +145,6 @@ def review(*graphs, data, config, send=None, limit=None, request_id=None):
             objects[cid] = dict(head=search["terms"][0], type=kind, tail=search["terms"][1],
                 conditions=[g["condition"] for g in candidate["subtitle"]["groups"]], pages=search["pages"])
     plan = plan_review(ppt, comp, objects, config)
-    credentials, results, decisions, reviews, proofs = [], {}, [], [], {}
-    job = None
-    stamp = comp["created_at"]
     if plan.tasks:
         for src in inputs:
             provider = src.audit.get("provider")
@@ -156,8 +152,32 @@ def review(*graphs, data, config, send=None, limit=None, request_id=None):
                 path = folder(root, src.audit["extraction_job"]) / "state.json"
                 if path.exists():
                     provider = load(path)["settings"]["provider"]
-            if not provider or config.provider in {provider, "unconfigured"}:
+            if not provider or config.provider.casefold() in {provider.casefold(), "unconfigured"}:
                 raise ValueError("review requires a distinct known provider")
+    return report, inputs, searches, plan
+
+
+def review_estimate(*graphs, data, config):
+    from ..llm import estimate
+
+    report, _, searches, plan = _prepare(graphs, data, config)
+    return dict(estimate(plan), comparison_id=report["comparison"]["comparison_id"],
+                candidates=len(searches), eligible=len(plan.metadata["objects"]),
+                pages=sorted({(p["asset_id"], p["page_no"]) for s in searches.values()
+                              if not s["reason"] for p in s["pages"]}))
+
+
+def review(*graphs, data, config, send=None, limit=None, request_id=None, expected_job=None):
+    """Run only through an injected sender. Without one, return pending or replayed reviews."""
+    report, inputs, searches, plan = _prepare(graphs, data, config)
+    if expected_job is not None and expected_job != plan.job_id:
+        raise ValueError("review job differs from the approved estimate")
+    comp, ppt, objects = report["comparison"], inputs[0], plan.metadata["objects"]
+    root = data / "runs"
+    credentials, results, decisions, reviews, proofs = [], {}, [], [], {}
+    job = None
+    stamp = comp["created_at"]
+    if plan.tasks:
         if send is not None:
             execute(plan, root, send, limit=limit, request_id=request_id)
         path = folder(root, plan.job_id) / "state.json"

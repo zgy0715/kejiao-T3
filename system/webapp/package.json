@@ -1,7 +1,7 @@
 {
   "name": "kejiao-t3-web",
   "private": true,
-  "version": "0.7.0",
+  "version": "0.7.2",
   "type": "module",
   "engines": {
     "node": ">=22.12.0"

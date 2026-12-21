@@ -81,7 +81,10 @@ def finalize(src, decisions, plan):
             mention_chapters=sorted({c for m in mentions for c in src.chunks[m["chunk_id"]]["chapter_ids"]})))
     counts = dict(K=len(explained), R=len(nodes - explained.keys()), V=len(nodes), E=len(passed),
                   with_reference=sum(h not in explained or t not in explained for h, _, t in passed))
-    graph = dict(purpose="trial", counts=counts, records=src.records, audit=audit)
+    purpose = plan.metadata.get("purpose", "trial")
+    if purpose != "trial":
+        audit["frozen_plan"] = plan.metadata
+    graph = dict(purpose=purpose, counts=counts, records=src.records, audit=audit)
     fields = {k: plan.metadata[k] for k in ("scope_id", "dataset_version", "config_hash", "prompt_hash", "model")}
     snapshot = src.record("Snapshot", **fields, source_kind=src.source,
         snapshot_type="source", stage="final", status="complete", layout_version=None,

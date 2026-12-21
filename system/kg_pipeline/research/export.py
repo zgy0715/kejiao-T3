@@ -31,6 +31,7 @@ def metrics(data, prefix=""):
 
 
 def chart(report):
+    purpose = {"trial": "试跑", "learning": "学习", "experiment": "实验"}[report["purpose"]]
     stats = report["statistics"]
     ref = (report["comparison"] or {}).get("comparison_id", report["snapshot"]["snapshot_id"])
     labels = dict(contains="包含", prerequisite="先修", contrasts="对比", applied_in="应用")
@@ -42,7 +43,7 @@ def chart(report):
     lines = ['<svg xmlns="http://www.w3.org/2000/svg" width="760" height="536" viewBox="0 0 760 536">',
              '<rect width="760" height="536" fill="white"/>',
              '<g font-family="Microsoft YaHei, sans-serif" fill="#172e48" font-size="15">',
-             '<text x="32" y="42" font-weight="bold" font-size="24">分源关系数量 · 试跑</text>',
+             f'<text x="32" y="42" font-weight="bold" font-size="24">分源关系数量 · {purpose}</text>',
              f'<text x="32" y="68" font-size="11">{ref}</text>']
     if report["unavailable"]:
         lines.append('<text x="32" y="95">不可比较 · 仅显示各来源数量</text>')
@@ -84,12 +85,12 @@ def render(graphs, report):
 def verify(directory):
     graphs = [read(directory / name) for name in ("ppt.json", "sub.json") if (directory / name).is_file()]
     report = analyze(*graphs)
-    # Version 0.6 used this same research policy. Reproduce the original producer
-    # label only when the content-addressed directory matches that version.
-    if report["version"] != "0.6.0":
-        previous = dict(report, version="0.6.0")
+    # Restore a compatible producer label only after matching the full recomputation.
+    for producer in ("0.6.0", "0.7.0", "0.7.1"):
+        previous = dict(report, version=producer)
         if directory.resolve().name == digest(previous)[:24]:
             report = previous
+            break
     for name, data in render(graphs, report).items():
         if (directory / name).read_bytes() != data:
             raise ValueError("recalculation mismatch in " + name)

@@ -16,6 +16,8 @@
 | `.\.venv\Scripts\python.exe -m kg_pipeline validate schemas/examples/subtitles.json` | 离线验证跨条目原文、时间戳与引用 |
 | `.\.venv\Scripts\python.exe -m kg_pipeline schema` | 向标准输出写入 JSON Schema |
 | `.\.venv\Scripts\python.exe -m kg_pipeline prepare` | 根据本地计划生成资料清单、分段、原文位置和质量报告，详见[预处理说明](docs/PREPARATION.md) |
+| `.\.venv\Scripts\python.exe -m kg_pipeline audit-chapter --course ds --chapter ch05` | 只读检查[章节候选、共享页和试跑范围](docs/CHAPTER_AUDIT.md)，需要对应的本地计划和原件 |
+| `.\.venv\Scripts\python.exe -m kg_pipeline materials --course ds --chapter ch05` | 在本机[登记单章资料](docs/CHAPTER_AUDIT.md)，可另加 --media 指定原页清单。重新登记替换阅读索引 |
 | `.\.venv\Scripts\python.exe -m kg_pipeline llm estimate` | 离线估算当前开发候选包的请求量和重试上界 |
 | `.\.venv\Scripts\python.exe -m kg_pipeline llm demo` | 使用合成输入验证调用与回放，详见[模型调用说明](docs/MODEL_CALLS.md) |
 | `.\.venv\Scripts\python.exe -m kg_pipeline graph estimate` | 按构图提示词和当前候选包离线估算，未提供额外工作量时只算抽取 |

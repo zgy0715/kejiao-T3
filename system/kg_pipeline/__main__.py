@@ -21,8 +21,15 @@ def main(argv: list[str] | None = None) -> int:
     validate = commands.add_parser("validate", help="Validate one JSON record or a linked array")
     validate.add_argument("file", type=Path)
     preparation = commands.add_parser("prepare", help="Prepare local materials and a quality report")
-    preparation.add_argument("--root", type=Path, default=ROOT.parent)
-    preparation.add_argument("--plan", type=Path, help="Local JSON plan with course and segment mappings")
+    audit = commands.add_parser("audit-chapter", help="Inspect chapter mappings locally without publishing")
+    materials = commands.add_parser("materials", help="Register a local chapter reader without publishing a graph")
+    materials.add_argument("--media", type=Path)
+    for command in (audit, materials):
+        command.add_argument("--course", required=True)
+        command.add_argument("--chapter", required=True, help="Chapter slug from the preparation plan")
+    for command in (preparation, audit, materials):
+        command.add_argument("--root", type=Path, default=ROOT.parent)
+        command.add_argument("--plan", type=Path, help="Local JSON plan with course and segment mappings")
     register(commands)
     graph.register(commands)
     research.register(commands)
@@ -61,10 +68,24 @@ def main(argv: list[str] | None = None) -> int:
             return graph.dispatch(args, settings.data_dir)
         if args.command == "llm":
             return dispatch(args, settings.data_dir)
-        if args.command == "prepare":
+        if args.command in {"prepare", "audit-chapter", "materials"}:
             from .preparation.pipeline import prepare
 
             plan = args.plan or settings.data_dir / "manifests" / "prepare.local.json"
+            if args.command == "materials":
+                import json
+                from .portal.materials import prepare_reader
+
+                result = prepare_reader(settings.data_dir, args.root, plan, args.course, args.chapter, args.media)
+                print(json.dumps(result))
+                return 0
+            if args.command == "audit-chapter":
+                import json
+                from .preparation.audit import audit_chapter
+
+                result = audit_chapter(settings.data_dir, args.root, plan, args.course, args.chapter)
+                print(json.dumps(result, ensure_ascii=False, indent=2))
+                return 0
             return prepare(args.root, plan, settings.data_dir)
         if args.command == "init":
             initialize(settings.data_dir)

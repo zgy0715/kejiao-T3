@@ -2,7 +2,13 @@
 
 ## 已实现
 
-- `kg_pipeline/research` 读取一份或两份最终试跑快照。fusion 核对输入、解析已确认的重定向、合并节点和规范关系并保存来源。metrics 从分源记录和三轮提及重算，sampling 生成开发抽检清单。review 单独检索 PPT 并复核，recount 复用抽取响应并对派生范围重新计票和送审。export 在临时目录内校验整组结果后写入本地。详见[研究分析](RESEARCH.md)。
+- `preparation.frozen` 复用章节核查的完整性检查，按人工核对的讲段构造单章学习或实验输入。范围摘要绑定用途、覆盖、原件、教学段、分块和依据。任务另绑定模型配置及提示词。graph verify 对照冻结计划复算本来源输入，publish 校验发布来源是否齐全。
+- `portal.materials` 仅在命令行显式登记后生成一份本机阅读索引。资料和图谱分别读取，阅读索引不生成教学事实、问答证据或研究分母。HTTP 不接受本机文件路径。
+
+- `preparation.audit` 通过 [audit-chapter](CHAPTER_AUDIT.md) 提供只读章节核查。按 prepare 的计划、文件集合和内容摘要复算版本，检查处理文件后按教学段和资料 ID 关联字幕、页码、异常与试跑标记。调用 graph 的实际抽取计划离线估算，未接入发送器或发布指针。
+- 新建字幕快照的 audit.subtitle_lectures 保存范围内字幕资料到讲次的唯一映射。portal.media 按该映射、字幕哈希和视频哈希检查视频归属。旧快照仍可读取，缺少映射时不允许新挂视频。研究包沿用 research-1 并核对旧版本摘要。
+
+- `kg_pipeline/research` 读取一份或两份最终快照。fusion 核对输入、解析已确认的重定向、合并节点和规范关系并保存来源。metrics 从分源记录和三轮提及重算，sampling 生成开发抽检清单。review 独立检索课件，估价和执行共用检索及请求计划。recount 复用抽取响应并对派生范围重新计票和送审。export 在临时目录内校验整组结果后写入本地。详见[研究分析](RESEARCH.md)。
 
 ```text
 最终分源快照 → 校验、身份与条件分组 → 融合图及分源证据
@@ -10,17 +16,17 @@
 原始三轮提及 → 按章、轮次或表面名称重算 → 独立核验 → 诊断结果
 ```
 
-- `kg_pipeline/graph` 提供 `extraction_plan`、`Lexicon` 和 `build`。只接收试跑范围。extraction 在采纳响应前校验结构和原文位置，names 生成同源候选并处理冲突，judgments 用独立请求核验同义、讲解与关系，source 按冻结身份和来源轮次计票，snapshot 生成契约记录、诊断和摘要。cli 校验临时文件后整体写入两个分源文件，详见[分源构图](SOURCE_GRAPHS.md)。
+- `kg_pipeline/graph` 提供 `extraction_plan`、`Lexicon` 和 `build`。extraction 在采纳响应前校验结构和原文位置，names 生成同源候选并处理冲突，judgments 用独立请求核验同义、讲解与关系，source 按冻结身份和来源轮次计票，snapshot 生成契约记录、诊断和摘要。cli 校验临时文件后整体写入[分源快照](SOURCE_GRAPHS.md)。
 
 从准备结果到快照的数据流如下。
 
 ```text
-trial.json + offsets.jsonl
+trial.json 或已核对的单章范围 + offsets.jsonl
   → 同模板、同参数、分来源各三轮抽取 → 原始提及与证据
   → 各源独立生成同义候选 → 三次判断 → 映射冻结
   → 各源分开统计讲解、端点及关系的轮次
   → 按概念与关系条件组各核验三次 → K、R 和最终边
-  → snapshots/trial/<摘要>/{ppt,sub}.json
+  → snapshots/<用途>/<摘要>/{ppt,sub}.json（仅写入已选来源）
 ```
 
 两份映射共用版本号，版本号绑定两个来源的映射摘要及本地词表摘要。候选检索、送审原文和内容判定均限定在单源内。融合检查重定向冲突，禁止跨来源累计票数。研究结果固定来源快照 ID、程序版本和指标规则，复核及诊断不回写分源图或差集。
@@ -43,7 +49,7 @@ trial.json + offsets.jsonl
 开发环境由 Vite 将 /api 转发至 Flask。构建后由 Flask 同源提供首页和静态资源。GET /api/health 返回如下结果。
 
 ```json
-{"status":"ok","version":"0.7.0","data_ready":true}
+{"status":"ok","version":"0.7.2","data_ready":true}
 ```
 
 status 表示接口可响应，data_ready 只表示目录存在，响应不包含机器路径或凭据。网页请求不会创建目录、运行抽取或调用模型。旧版 /api/build 未注册。
@@ -52,4 +58,4 @@ status 表示接口可响应，data_ready 只表示目录存在，响应不包�
 
 init 在配置的数据根目录下创建 manifests、raw、processed、runs、mappings、snapshots、indexes、releases 和 previews。各目录分别存放清单、受控原件、处理片段、任务记录、映射、快照、索引、发布清单和预览。当前目录为空也可启动。
 
-分源构图仅生成 trial 快照。HTTP 查询按课程、用途和发布版本读取。常用布局和统计在发布前生成，历史布局或自定义邻居数缺少坐标时按相同规则补算。浏览器不启动批任务。
+HTTP 查询按课程、用途和发布版本读取。试跑和学习分别按课程维护指针，实验按课程与范围维护指针。常用布局和统计在发布前生成，历史布局或自定义邻居数缺少坐标时按相同规则补算。浏览器不启动批任务。

@@ -75,7 +75,7 @@ def _progress(value):
           file=sys.stderr, flush=True)
 
 
-def online_sender(config):
+def online_sender(config, *, key_name="KG_LLM_API_KEY"):
     if (config.account in {"demo", "graph-demo"} or config.provider in {"unconfigured", "synthetic"}
             or config.model == "unconfigured" or not config.endpoint):
         raise ValueError("configure a provider, model, HTTPS endpoint and separate account")
@@ -83,9 +83,9 @@ def online_sender(config):
         def blocked(*_):
             raise ValueError("unpriced request blocked")
         return blocked
-    key = os.environ.get("KG_LLM_API_KEY")
+    key = os.environ.get(key_name)
     if key is None:
-        key = dotenv_values(ROOT / ".env.local", interpolate=False).get("KG_LLM_API_KEY")
+        key = dotenv_values(ROOT / ".env.local", interpolate=False).get(key_name)
     return ChatClient(config.endpoint, key)
 
 

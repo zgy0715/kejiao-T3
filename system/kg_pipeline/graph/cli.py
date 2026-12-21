@@ -1,4 +1,4 @@
-"""Trial only. Never update a learning or experiment pointer."""
+"""Verify and export source graphs. Only the publication command may switch pointers."""
 
 import json
 import sys
@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 from pydantic import ValidationError
 
 from ..contracts import stable_id, validate_bundle
+from ..config import ROOT
 from ..llm import Config, estimate
 from ..llm.cli import current_trial, online_sender, read
 from ..llm.plan import digest
@@ -19,13 +20,17 @@ from .snapshot import content_digest
 
 
 def register(commands):
-    graph = commands.add_parser("graph", help="Build and verify separate trial graphs")
+    graph = commands.add_parser("graph", help="Build and verify separate source graphs")
     actions = graph.add_subparsers(dest="action", required=True)
     actions.add_parser("verify").add_argument("path", type=Path)
     for action in ("demo", "estimate", "run", "replay"):
         p = actions.add_parser(action)
         if action != "demo":
-            p.add_argument("--bundle", type=Path)
+            inputs = p.add_mutually_exclusive_group()
+            inputs.add_argument("--bundle", type=Path)
+            inputs.add_argument("--scope", type=Path, help="Reviewed learning or experiment selection")
+            p.add_argument("--root", type=Path, default=ROOT.parent)
+            p.add_argument("--plan", type=Path)
             p.add_argument("--config", type=Path, required=action != "estimate")
         if action in {"run", "replay"}:
             p.add_argument("--lexicon", type=Path, help="Frozen vectors and rules. Omit to stop after extraction")
@@ -63,11 +68,25 @@ def verify(path):
 
 def verify_graph(graph):
     records = graph["records"]
-    validate_bundle(records)
+    checked = validate_bundle(records)
     snap = records[-1]
     source = snap["source_kind"]
     content = content_digest(graph)
-    if (graph["purpose"] != "trial" or snap["record_type"] != "Snapshot"
+    scope, = [r for r in records if r["record_type"] == "Scope"]
+    if graph["purpose"] != "trial":
+        plan = graph["audit"].get("frozen_plan", {})
+        chunks = sorted((r for r in checked if r.record_type == "Chunk"), key=lambda c: c.chunk_id)
+        fields = {k: v for k, v in scope.items()
+                  if k not in {"record_type", "schema_version", "course_id", "scope_id"}}
+        if (scope["scope_id"] != stable_id("scope", scope["course_id"], ["frozen-1", fields])
+                or plan.get("protocol") != "frozen-1" or plan.get("purpose") != graph["purpose"]
+                or plan.get("manifest_hash") != scope["manifest_hash"]
+                or plan.get("source_inputs", {}).get(source) != digest([c.model_dump() for c in chunks])
+                or any(plan.get(k) != snap[k] for k in ("scope_id", "dataset_version", "config_hash",
+                                                       "model", "prompt_hash"))
+                or scope["coverage"].get(source) != "complete"):
+            raise ValueError("snapshot does not match frozen plan")
+    if (graph["purpose"] != scope["purpose"] or snap["record_type"] != "Snapshot"
             or snap["stage"] != "final" or snap["status"] != "complete"
             or snap["content_hash"] != content or source not in {"ppt", "sub"}
             or snap["snapshot_id"] != stable_id("snapshot", snap["course_id"], [source, content])):
@@ -76,7 +95,10 @@ def verify_graph(graph):
 
 
 def export(data, graphs):
-    parent = data / "snapshots" / "trial"
+    purpose, = {graph["purpose"] for graph in graphs.values()}
+    if purpose not in {"trial", "learning", "experiment"}:
+        raise ValueError("unknown graph purpose")
+    parent = data / "snapshots" / purpose
     parent.mkdir(parents=True, exist_ok=True)
     key = digest({s: g["records"][-1]["snapshot_id"] for s, g in graphs.items()})
     # Match the job directory length on Windows. Verify the full hash on reuse.
@@ -111,10 +133,20 @@ def dispatch(args, data):
             if args.action == "run" and not args.online:
                 raise ValueError("no network access without --online")
             cfg = Config.model_validate(read(args.config)) if args.config else Config()
-            bundle, offsets = (read(args.bundle), None) if args.bundle else prepared(data)
+            if args.scope:
+                from ..preparation.frozen import frozen_input
+
+                bundle, offsets = frozen_input(data, args.root, args.plan or data / "manifests/prepare.local.json",
+                                               read(args.scope))
+            else:
+                bundle, offsets = (read(args.bundle), None) if args.bundle else prepared(data)
+                if any(r.get("record_type") == "Scope" and r.get("purpose") != "trial" for r in bundle):
+                    raise ValueError("use --scope for a reviewed selection")
             if args.action == "estimate":
                 plan = extraction_plan(bundle, cfg, offsets)
-                print(json.dumps(estimate(plan, read(args.workload) if args.workload else None), indent=2))
+                result = estimate(plan, read(args.workload) if args.workload else None)
+                result.update(purpose=plan.metadata.get("purpose", "trial"), scope_id=plan.metadata["scope_id"])
+                print(json.dumps(result, indent=2))
                 return 0
             lexicon = Lexicon.model_validate(read(args.lexicon)) if args.lexicon else None
             send = online_sender(cfg) if args.action == "run" else None
@@ -132,5 +164,5 @@ def dispatch(args, data):
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0 if result["status"] == "complete" else 1
     except (ValidationError, KeyError, IndexError, StopIteration, TypeError, json.JSONDecodeError):
-        print("Invalid trial data, graph configuration or checkpoint.", file=sys.stderr)
+        print("Invalid scope, graph configuration or checkpoint.", file=sys.stderr)
         return 2

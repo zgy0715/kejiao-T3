@@ -13,6 +13,23 @@ def partial(tmp_path_factory):
     return build(bundle, cfg, lex, tmp_path_factory.mktemp("partial"), synthetic)["graphs"]
 
 
+@pytest.mark.parametrize("producer", ["0.6.0", "0.7.0", "0.7.1"])
+def test_reverify_earlier_research_package_without_rewriting(partial, tmp_path, producer):
+    from kg_pipeline.llm.plan import digest
+    from kg_pipeline.research.export import render, verify
+
+    graphs = list(partial.values())
+    report = dict(analyze(*graphs), version=producer)
+    folder = tmp_path / digest(report)[:24]
+    folder.mkdir()
+    for name, content in render(graphs, report).items():
+        (folder / name).write_bytes(content)
+    assert verify(folder)["version"] == producer
+    (folder / "types.svg").write_bytes(b"changed")
+    with pytest.raises(ValueError, match="recalculation mismatch"):
+        verify(folder)
+
+
 def test_partial_fusion_preserves_roles_and_never_labels_a_gap(partial):
     report = analyze(partial["sub"], partial["ppt"])
     assert report["comparison"] is None and report["unavailable"] == "incomplete_coverage"
@@ -99,6 +116,45 @@ def test_x01_page_context_never_crosses_asset_or_gap():
     hits = retrieve([chunk("x", i, "甲乙") for i in range(1, 12)], ["甲"], ["乙"])
     assert len(hits["selected"]) == 8 and hits["truncated"] == 3
     assert len(hits["pages"]) == 9
+
+
+def test_review_cli_estimate_approval_and_replay(pair, tmp_path, monkeypatch, capsys):
+    from kg_pipeline.__main__ import main
+    from kg_pipeline.research import cli
+    from kg_pipeline.research.export import export
+
+    monkeypatch.setenv("KG_DATA_DIR", str(tmp_path))
+    directory = export(tmp_path, pair, analyze(*pair))
+    path = tmp_path / "review.local.json"
+    cfg = reviewer().model_dump()
+    cfg["endpoint"] = "https://example.invalid/review"
+    path.write_text(json.dumps(cfg), "utf8")
+    args = ["research", "review", str(directory), "--config", str(path)]
+    calls = []
+
+    def sender(config, *, key_name):
+        assert key_name == "KG_REVIEW_API_KEY"
+        def respond(body, timeout):
+            calls.append(body)
+            return cli.synthetic(body, timeout)
+        return respond
+
+    monkeypatch.setattr(cli, "online_sender", sender)
+    assert main(args + ["--estimate"]) == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert plan["requests"] == 6 and plan["max_attempts"] == 18 and plan["max_cost_cny"]
+    assert not (tmp_path / "runs/x01-results").exists()
+    assert main(args + ["--online", "--job", "stale"]) == 2
+    assert main(args + ["--online"]) == 2
+    assert main(args + ["--job", plan["job_id"]]) == 2
+    assert not calls
+    online = args + ["--online", "--job", plan["job_id"]]
+    assert main(online + ["--limit", "1"]) == 1
+    assert len(calls) == 1
+    assert main(online) == 0 and len(calls) == 6
+    capsys.readouterr()
+    assert main(args) == 0 and len(calls) == 6
+    assert json.loads(capsys.readouterr().out)["summary"]["model_completed"] == 2
 
 
 def reviewer(provider="independent"):

@@ -81,9 +81,10 @@ export const sources: Params = {
   unknown: '待核对',
   failed: '处理失败',
 }
-export const courseName = (m: Meta) =>
+export const courseName = (m: Pick<Meta, 'course_id'>) =>
   m.course_id === 'ds' ? '数据结构与算法' : m.course_id === 'db' ? '数据库系统原理' : m.course_id
-export const chapterName = (s: string | null) => (s ? '第 ' + s.split(':').at(-1) + ' 章' : '归属待定')
+export const chapterName = (s: string | null) =>
+  s ? '第 ' + s.split(':').at(-1)?.replace(/^ch0*(\d+)$/, '$1') + ' 章' : '归属待定'
 export const pin = (m: Meta, view: View = 'merged') => ({
   course: m.course_id,
   release_id: m.release_id,

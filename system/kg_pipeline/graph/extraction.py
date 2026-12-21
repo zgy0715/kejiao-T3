@@ -9,7 +9,7 @@ from pydantic import NonNegativeInt
 
 from ..contracts.base import Model, Text
 from ..contracts.graph import RelationType
-from ..llm import plan_trial
+from ..llm.plan import plan_extraction
 from ..llm.engine import ProviderError
 from ..preparation.segments import trace
 
@@ -99,7 +99,7 @@ def check(chunk, offsets, data):
 
 def extraction_plan(bundle, config, offsets=None):
     config = config.model_copy(update=dict(prompt=PROMPT, prompt_version="graph-1"))
-    plan = plan_trial(bundle, config)
+    plan = plan_extraction(bundle, config)
     checks = {}
     for chunk in bundle:
         if chunk["record_type"] == "Chunk":

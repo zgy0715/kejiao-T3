@@ -97,6 +97,25 @@ def test_insights_bind_reviews_and_exports_to_one_comparison(client):
     assert client.get("/api/export?format=../secret").status_code == 400
 
 
+def test_video_cannot_be_attached_to_another_lecture_of_same_course(tmp_path, sample, capsys):
+    from hashlib import sha256
+
+    assert main(sample) == 0
+    old = json.loads(capsys.readouterr().out)
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    (raw / "movie.mp4").write_bytes(b"test")
+    movie = dict(path="movie.mp4", sha256=sha256(b"test").hexdigest(),
+                 asset_id="asset:ds:sub", source_hash="b" * 64, lecture="lecture:ds:other",
+                 duration_ms=9000, segments=[dict(start_ms=500, end_ms=2000, offset_ms=0,
+                 verified=True, checks=[[600, 600], [1200, 1200], [1900, 1900]])])
+    manifest = tmp_path / "media.json"
+    manifest.write_text(json.dumps([movie]), "utf8")
+    assert main(sample + ["--media", str(manifest)]) == 2
+    assert main(["releases"]) == 0
+    assert json.loads(capsys.readouterr().out) == [old]
+
+
 def test_assets_require_version_and_calibration_and_support_ranges(tmp_path, sample, capsys):
     from hashlib import sha256
 

@@ -17,7 +17,7 @@ class Paused(Exception):
 
 def build(bundle, config, lexicon, data, send=None, *, offsets=None, limit=None,
           request_id=None, progress=None):
-    """Return complete trial graphs or a resumable job report. send=None only reads checkpoints."""
+    """Return complete source graphs or a resumable job report. send=None only reads checkpoints."""
     root = data / "runs"
     if offsets is None:
         offsets = {c["chunk_id"]: identity_offsets(c) for c in bundle if c["record_type"] == "Chunk"}
@@ -77,7 +77,8 @@ def build(bundle, config, lexicon, data, send=None, *, offsets=None, limit=None,
     try:
         credentials, responses = run(base)
         validate_bundle(credentials)
-        sources = [Source(kind, bundle, base, offsets, responses, credentials) for kind in ("ppt", "sub")]
+        sources = [Source(kind, bundle, base, offsets, responses, credentials)
+                   for kind in sorted({t.source for t in base.tasks})]
         if lexicon is None:
             names = sorted({normalize(raw) for src in sources for _, raw, _ in src.mentions})
             report.update(status="needs_vectors", terms=str(data / "mappings" / (base.job_id + ".json")))

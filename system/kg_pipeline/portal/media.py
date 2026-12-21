@@ -98,11 +98,15 @@ def register(raw, records, manifest, inputs):
             slot = item.asset_id, item.page
             kind = "preview"
         else:
+            lectures = next((src.audit.get("subtitle_lectures", {}) for src in inputs
+                             if src.kind == "sub"), {})
             valid = (
                 asset["asset_kind"] == "sub"
                 and path.suffix.lower() == ".mp4"
-                and item.lecture.startswith("lecture:" + asset["course_id"] + ":")
+                and lectures.get(item.asset_id) == item.lecture
             )
+            if not valid:
+                raise ValueError("video does not match registered subtitle lecture")
             slot = item.asset_id, item.lecture
             kind = "video"
             item.segments = [

@@ -1,4 +1,4 @@
-"""Offline only. The only sender available to this command serves the built-in fixture."""
+"""Analysis and replay are local. X01 dispatch requires an explicit matching job."""
 
 import json
 from pathlib import Path
@@ -6,14 +6,15 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from ..llm import Config
-from ..llm.cli import read
+from ..llm.cli import online_sender, read
 from . import analyze, recount, review
 from .demo import graphs
 from .export import export, export_review, verify
+from .review import review_estimate
 
 
 def register(commands):
-    actions = commands.add_parser("research", help="Offline fusion and analysis").add_subparsers(
+    actions = commands.add_parser("research", help="Fusion, analysis and independent review").add_subparsers(
         dest="action", required=True)
     actions.add_parser("demo")
     p = actions.add_parser("analyze")
@@ -23,6 +24,11 @@ def register(commands):
     p = actions.add_parser("review")
     p.add_argument("directory", type=Path)
     p.add_argument("--config", type=Path, required=True)
+    modes = p.add_mutually_exclusive_group()
+    modes.add_argument("--estimate", action="store_true")
+    modes.add_argument("--online", action="store_true")
+    p.add_argument("--job", help="Job ID from the approved X01 estimate")
+    p.add_argument("--limit", type=int)
     p = actions.add_parser("recount", help="Plan or replay a diagnostic comparison")
     p.add_argument("directory", type=Path)
     p.add_argument("--config", type=Path, required=True)
@@ -76,9 +82,22 @@ def dispatch(args, data):
                 cfg = Config.model_validate(read(args.config))
             if not report["comparison"]:
                 raise ValueError("review requires comparable snapshots")
-            result = review(read(directory / "ppt.json"), read(directory / "sub.json"), data=data,
-                            config=cfg, send=synthetic if args.action == "demo" else None)
+            graphs_in = [read(directory / f"{kind}.json") for kind in ("ppt", "sub")]
+            send, expected, limit = synthetic, None, None
+            if args.action == "review":
+                if args.online != bool(args.job) or (args.limit is not None and (not args.online or args.limit < 1)):
+                    raise ValueError("online review requires --online --job and an optional positive limit")
+                if args.estimate:
+                    print(json.dumps(review_estimate(*graphs_in, data=data, config=cfg), indent=2))
+                    return 0
+                send, expected, limit = None, args.job, args.limit
+                if args.online:
+                    send = online_sender(cfg, key_name="KG_REVIEW_API_KEY")
+            result = review(*graphs_in, data=data, config=cfg, send=send, expected_job=expected, limit=limit)
             output.update(review=str(export_review(data, result)), summary=result["summary"])
+            if expected and (result["summary"]["failed"] or result["summary"]["pending"]):
+                print(json.dumps(output, ensure_ascii=False, indent=2))
+                return 1
         print(json.dumps(output, ensure_ascii=False, indent=2))
         return 0
     except (ValidationError, KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:

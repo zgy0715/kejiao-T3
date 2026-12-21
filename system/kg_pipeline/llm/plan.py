@@ -1,4 +1,4 @@
-"""Deterministic requests for a single, bounded trial. No provider access here."""
+"""Deterministic requests for one trial or reviewed scope. No provider access here."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -98,10 +98,15 @@ class Plan:
 
 
 def _check_scope(scope, records, chunks):
-    if scope.purpose != "trial" or any(r.course_id != scope.course_id for r in records):
-        raise ValueError("expected one course and a trial scope")
-    if {c.source_kind for c in chunks} != {"ppt", "sub"} or len({c.dataset_version for c in chunks}) != 1:
-        raise ValueError("expected two sources with one dataset version")
+    expected = {"ppt", "sub"}
+    if scope.purpose != "trial":
+        fields = scope.model_dump(exclude={"record_type", "schema_version", "course_id", "scope_id"})
+        if scope.scope_id != stable_id("scope", scope.course_id, ["frozen-1", fields]):
+            raise ValueError("unverified frozen scope")
+        expected = {k for k, v in scope.coverage.model_dump().items() if v == "complete"}
+    if (any(r.course_id != scope.course_id for r in records)
+            or {c.source_kind for c in chunks} != expected or len({c.dataset_version for c in chunks}) != 1):
+        raise ValueError("expected one course, planned sources and one dataset version")
     segments = {s.segment_id: s for r in records if r.record_type == "LectureMap"
                 for s in r.segments if s.segment_id in scope.segment_ids}
     if set(segments) != set(scope.segment_ids):
@@ -115,7 +120,7 @@ def _check_scope(scope, records, chunks):
                 ok = any(s.asset_id == c.asset_id and s.start_ms <= span.start_ms
                          and span.end_ms <= s.end_ms for s in segments.values())
             if not ok:
-                raise ValueError("chunk outside trial scope")
+                    raise ValueError("chunk outside trial scope" if scope.purpose == "trial" else "chunk outside frozen scope")
             for excluded in scope.excluded_spans:
                 other = excluded.span
                 if (excluded.asset_id == c.asset_id
@@ -126,11 +131,20 @@ def _check_scope(scope, records, chunks):
 
 
 def plan_trial(bundle: list[dict], config: Config) -> Plan:
+    if any(r.get("record_type") == "Scope" and r.get("purpose") != "trial"
+           for r in bundle if isinstance(r, dict)):
+        raise ValueError("expected a trial scope")
+    return plan_extraction(bundle, config)
+
+
+def plan_extraction(bundle: list[dict], config: Config) -> Plan:
     records = validate_bundle(bundle)
     scopes = [r for r in records if r.record_type == "Scope"]
     if len(scopes) != 1:
         raise ValueError("one scope required")
     scope = scopes[0]
+    if scope.purpose != "trial" and digest([r for r in bundle if r["record_type"] != "Scope"]) != scope.manifest_hash:
+        raise ValueError("frozen materials changed")
     chunks = sorted((r for r in records if r.record_type == "Chunk"),
                     key=lambda c: (c.source_kind, c.chunk_id))
     _check_scope(scope, records, chunks)
@@ -142,6 +156,12 @@ def plan_trial(bundle: list[dict], config: Config) -> Plan:
                     group_no=config.group, model=config.model, config_hash=digest(settings),
                     prompt_hash=hashlib.sha256(system.encode()).hexdigest(),
                     inputs_hash=digest([c.model_dump() for c in chunks]), protocol="trial-1")
+    if scope.purpose != "trial":
+        if config.experiment == "development":
+            raise ValueError("use a separate experiment ID for a frozen scope")
+        metadata.update(protocol="frozen-1", purpose=scope.purpose,
+                        source_inputs={s: digest([c.model_dump() for c in chunks if c.source_kind == s])
+                                       for s in sorted({c.source_kind for c in chunks})})
     tasks = []
     for number in (1, 2, 3):
         for chunk in chunks:
@@ -177,7 +197,7 @@ def estimate(plan: Plan, workload: dict | None = None) -> dict:
         attempts = len(tasks) * (config.retries + 1)
         return dict(requests=len(tasks), max_attempts=attempts,
                     input_utf8_bytes=sum(t.input_bytes for t in tasks),
-                    largest_message_bytes=max(t.input_bytes for t in tasks),
+                    largest_message_bytes=max((t.input_bytes for t in tasks), default=0),
                     max_output_tokens=attempts * config.max_tokens,
                     max_input_tokens=attempts * config.input_token_cap if config.input_token_cap else None,
                     max_cost_cny=money(config.reserve * attempts if config.reserve is not None else None))

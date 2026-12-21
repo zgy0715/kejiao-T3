@@ -33,6 +33,18 @@ class Source:
         self.items = {}
         self.edges = []
         self.audit = dict(items=[], edges=self.edges, excluded=[], stages={}, judgments={}, naming={})
+        if source == "sub":
+            selected = set(next(r["segment_ids"] for r in bundle if r["record_type"] == "Scope"))
+            lectures = {}
+            for row in bundle:
+                if row["record_type"] != "LectureMap":
+                    continue
+                for segment in row["segments"]:
+                    if segment["segment_id"] in selected:
+                        aid = segment["asset_id"]
+                        if lectures.setdefault(aid, row["lecture_id"]) != row["lecture_id"]:
+                            raise ValueError("ambiguous subtitle lecture")
+            self.audit["subtitle_lectures"] = lectures
         for task in plan.tasks:
             if task.source == source:
                 payload = responses[task.request_id]

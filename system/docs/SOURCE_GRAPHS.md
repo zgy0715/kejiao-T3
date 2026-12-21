@@ -1,6 +1,30 @@
 # Phase 4 分源构图与自验
 
-工程版本 0.5.0，对应 FR03、FR04 和 FR10。当前只处理一个课程、一个 trial 范围。两份文件供后续处理与核查，不切换学习或研究发布指针。所有命令从 system 目录执行。
+工程版本 0.7.2，对应 FR03、FR04 和 FR10。一次处理一个课程、一个范围。构图不会切换发布指针。所有命令从 system 目录执行。
+
+## 复核后冻结单章范围
+
+默认读取 trial。learning 和 experiment 必须使用 `--scope`，不能从试跑文件改名发布。先按[章节核查](CHAPTER_AUDIT.md)逐项复核，另存本机选择文件。下面只展示字段，保留未确认状态。
+
+```json
+{
+  "course": "ds", "chapter": "ch05", "dataset_version": "准备版本",
+  "segments": ["原教学段编号"], "purpose": "experiment",
+  "coverage": {"ppt": "unknown", "sub": "unknown"},
+  "confirmed": false, "checked_on": "2026-12-21",
+  "basis": "待核实授课边界、字幕空档和课件取舍", "development_overlap": true
+}
+```
+
+各讲段须属于同一章，重复选段、版本不符、页段缺正文或未确认均拒绝。完整来源才参与构图，实验须两侧完整。学习可只用一侧，缺失侧保留实际覆盖状态。若开发内容有重合，development_overlap 必须为 true。直接共享页会被自动检查，间接重合、内容复述和实际覆盖仍需人工核对。独立留出须另做准备和全流程重算。
+
+使用独立的 experiment 名称，检查分源工作量。run 和 replay 可用同样的范围、原件根目录和计划参数。估价不会授权外发。
+
+```powershell
+.\.venv\Scripts\python.exe -m kg_pipeline graph estimate --scope data/manifests/scope.local.json --config configs/model.local.json
+```
+
+快照保存在 data/snapshots 下对应的 trial、learning 或 experiment 目录。按实际来源写入 ppt.json 和 sub.json。下文的示例使用试跑用途。
 
 ## 五分钟离线自验
 
