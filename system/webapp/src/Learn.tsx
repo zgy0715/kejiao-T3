@@ -56,7 +56,7 @@ function Comparison({
           {meta.coverage[view] === 'complete' ? '当前筛选未检出' : '资料不完整，无法判断'}
         </p>
       ) : (
-        data ? <Atlas graph={data} center={s.id} pick={pick} inspect={inspect} /> : error || '加载中…'
+        data ? <Atlas graph={data} center={s.id} pick={pick} inspect={inspect} notes={meta.trial_notes} /> : error || '加载中…'
       )}
     </div>
   )
@@ -334,7 +334,7 @@ export function Learn({ meta, all }: { meta: Meta; all: Graph }) {
             ))}
           </div>
         ) : g ? (
-          <Atlas graph={g} center={s.id} pick={pick} inspect={inspect} selected={s.edge?.id} />
+          <Atlas graph={g} center={s.id} pick={pick} inspect={inspect} selected={s.edge?.id} notes={meta.trial_notes} />
         ) : (
           <p>加载课程图谱…</p>
         )}
@@ -348,6 +348,7 @@ export function Learn({ meta, all }: { meta: Meta; all: Graph }) {
           <span>字幕</span>
           <span>双来源</span>
           {!!meta.comparison_ids.length && <span>字幕独有候选</span>}
+          {g?.edges.some(e => meta.trial_notes[e.id]) && <span>待复核</span>}
           <small>箭头表示方向</small>
         </div>
       </section>
@@ -358,6 +359,7 @@ export function Learn({ meta, all }: { meta: Meta; all: Graph }) {
         {s.edge ? (
           <>
             <button onClick={back}>← 返回</button>
+            {meta.trial_notes[s.edge.id] && <p className="warning"><b>试跑待复核　</b>{meta.trial_notes[s.edge.id]}</p>}
             <EdgeInfo edge={s.edge} names={names} p={p} pick={pick} />
           </>
         ) : d ? (
@@ -412,6 +414,8 @@ export function Learn({ meta, all }: { meta: Meta; all: Graph }) {
           <>
             <small>学习概览</small>
             <h2>{s.chapter ? chapterName(s.chapter) : '从哪里开始？'}</h2>
+            {meta.purpose === 'trial' && !meta.scope_id.endsWith('demo') &&
+              <p>本次试跑只覆盖 {meta.chunk_count} 个片段。孤立节点有讲解，但当前范围内没有通过核验的连线。</p>}
             <p>选择目录中的知识点查看讲解，或点击连线核对两端的关系与出处。</p>
             <div className="coverage">
               {(['ppt', 'sub'] as const).map((k) => (
@@ -421,6 +425,11 @@ export function Learn({ meta, all }: { meta: Meta; all: Graph }) {
               ))}
             </div>
             {!meta.comparison_ids.length && <p>当前资料不满足双源比较条件，暂不标注独有关系。</p>}
+            {g?.edges.filter(e => meta.trial_notes[e.id]).map(e =>
+              <button key={e.id} className="linkRow orange" onClick={() => inspect(e)}>
+                待复核 · {names[e.key[0]]} 与 {names[e.key[2]]} ↗
+              </button>
+            )}
             <h3>学习主题</h3>
             {list.slice(0, 5).map(row)}
             {!!meta.chapters.length && (

@@ -80,7 +80,7 @@ class Task:
     chunk_id: str
     body: dict
     input_hash: str
-    validate: Callable[[dict], None] | None = None
+    validate: Callable[[dict], object] | None = None
     stage: str = "extraction"
     decision_id: str | None = None
 
@@ -137,7 +137,7 @@ def plan_trial(bundle: list[dict], config: Config) -> Plan:
     return plan_extraction(bundle, config)
 
 
-def plan_extraction(bundle: list[dict], config: Config) -> Plan:
+def plan_extraction(bundle: list[dict], config: Config, *, render=None) -> Plan:
     records = validate_bundle(bundle)
     scopes = [r for r in records if r.record_type == "Scope"]
     if len(scopes) != 1:
@@ -162,6 +162,9 @@ def plan_extraction(bundle: list[dict], config: Config) -> Plan:
         metadata.update(protocol="frozen-1", purpose=scope.purpose,
                         source_inputs={s: digest([c.model_dump() for c in chunks if c.source_kind == s])
                                        for s in sorted({c.source_kind for c in chunks})})
+    messages = {c.chunk_id: render(c.text) if render else c.text for c in chunks}
+    if render:
+        metadata["rendered_hash"] = digest(messages)
     tasks = []
     for number in (1, 2, 3):
         for chunk in chunks:
@@ -170,7 +173,7 @@ def plan_extraction(bundle: list[dict], config: Config) -> Plan:
             body = dict(model=config.model, temperature=config.temperature, max_tokens=config.max_tokens,
                         response_format={"type": "json_object"}, messages=[
                             {"role": "system", "content": system},
-                            {"role": "user", "content": chunk.text}])
+                            {"role": "user", "content": messages[chunk.chunk_id]}])
             if config.thinking == "disabled":
                 body["thinking"] = {"type": "disabled"}
             input_hash = digest(body)

@@ -13,7 +13,7 @@ def partial(tmp_path_factory):
     return build(bundle, cfg, lex, tmp_path_factory.mktemp("partial"), synthetic)["graphs"]
 
 
-@pytest.mark.parametrize("producer", ["0.6.0", "0.7.0", "0.7.1"])
+@pytest.mark.parametrize("producer", ["0.6.0", "0.7.0", "0.7.1", "0.7.2"])
 def test_reverify_earlier_research_package_without_rewriting(partial, tmp_path, producer):
     from kg_pipeline.llm.plan import digest
     from kg_pipeline.research.export import render, verify
@@ -229,6 +229,41 @@ def test_empty_graph_nulls_and_incompatible_run_not_eligible(tmp_path):
     assert report["statistics"]["ppt"]["edges_per_node"] is None
     other = build(bundle, cfg.model_copy(update={"group": 2}), lex, tmp_path, empty)["graphs"]
     assert analyze(pair["ppt"], other["sub"])["unavailable"] == "experiment_mismatch"
+
+
+@pytest.mark.parametrize("version", ["graph-2", "graph-3"])
+def test_recount_preserves_selected_prompt_and_direction_rules(tmp_path, version):
+    from kg_pipeline.research import recount
+
+    bundle, cfg, lex = example()
+    next(r for r in bundle if r["record_type"] == "Scope")["coverage"]["sub"] = "complete"
+    cfg = cfg.model_copy(update={"prompt_version": version})
+    seen = []
+
+    def send(body, timeout):
+        system, user = body["messages"]
+        content = user["content"]
+        if content.startswith("{") and "condition" in json.loads(content)["target"]:
+            seen.append(system["content"])
+        if not content.startswith("[1]"):
+            return synthetic(body, timeout)
+        response = synthetic(dict(messages=[system, dict(content=content[3:])]), timeout)
+        message = response["choices"][0]["message"]
+        obj = json.loads(message["content"])
+        for item in obj["items"] + obj["relations"]:
+            item.pop("quote")
+            item.update(first=1, last=1)
+        message["content"] = json.dumps(obj)
+        return response
+
+    pair = build(bundle, cfg, lex, tmp_path, send, relation_prompt="direction-2")["graphs"]
+    assert len(pair) == 2
+    original = build(bundle, cfg, lex, tmp_path, send)["graphs"]
+    assert analyze(pair["ppt"], original["sub"])["unavailable"] == "experiment_mismatch"
+    seen.clear()
+    result = recount(*pair.values(), data=tmp_path, config=cfg, round_no=1, send=send)
+    assert result["status"] == "complete"
+    assert len(seen) == 3 and all("特殊情况" in prompt for prompt in seen)
 
 
 def test_chapter_recounts_use_original_rounds_and_require_new_judgments(tmp_path):

@@ -5,6 +5,8 @@ import { Learn } from './Learn'
 import { Research } from './Research'
 import { Ask } from './Sources'
 import { Materials } from './Materials'
+import { Pilots } from './Pilots'
+import { Library, Archive, type Catalog } from './Library'
 import './style.css'
 
 const query = new URLSearchParams(location.search)
@@ -30,7 +32,12 @@ function App() {
   const courses = data?.courses || []
   const current = courses.filter((c) => data?.current.includes(c.release_id))
   const reading = route === '/materials'
+  const archive = route === '/archive'
+  const catalog = useData<Catalog>('/api/archive')
   const rid = query.get('release_id')
+  const home = route === '/' && !query.size && (!!catalog.data?.courses.length || !!data?.materials)
+  const pilots = route === '/pilots'
+  const standalone = reading || home || archive || pilots
   const meta = rid
     ? courses.find((c) => c.release_id === rid)
     : current.find((c) => c.purpose === (route === '/insights' ? 'experiment' : 'learning')) ||
@@ -52,15 +59,16 @@ function App() {
           课程知识图谱
         </a>
         <nav>
-          <a className={!reading && route !== '/insights' ? 'on' : ''} href={reading ? '/' : url('/', p)}>
+          {(catalog.data?.courses.length || data?.materials) ? <a href="/" className={home || archive ? 'on' : ''}>课程</a> : null}
+          <a className={!standalone && route !== '/insights' ? 'on' : ''} href={standalone ? '/learn' : url('/learn', p)}>
             学习
           </a>
-          <a className={route === '/insights' ? 'on' : ''} href={reading ? '/insights' : url('/insights', p)}>
+          <a className={route === '/insights' ? 'on' : ''} href={standalone ? '/insights' : url('/insights', p)}>
             研究
           </a>
           {(reading || data?.materials) && <a className={reading ? 'on' : ''} href="/materials">课程资料</a>}
         </nav>
-        {!reading && meta && (
+        {!standalone && meta && (
           <div className="course">
             <span className="trial">{meta.purpose === 'trial' ? '试跑' : meta.purpose === 'learning' ? '学习版' : '实验版'}</span>
             <select
@@ -76,14 +84,19 @@ function App() {
                   {!current.includes(c) && '历史 '}
                   {c.scope_id.endsWith('demo')
                     ? (c.scope_id.endsWith(':search-demo')?'查找样例 ':'合成小图 ') + c.release_id.slice(-5)
-                    : c.release_id.slice(-6)}
+                    : c.chunk_count + ' 个片段 · ' + (Object.keys(c.trial_notes).length ? '待复核 ' : '') + c.release_id.slice(-6)}
                 </option>
               ))}
             </select>
           </div>
         )}
       </header>
-      {reading ? <Materials /> : meta ? (
+      {pilots ? <Pilots /> : reading ? <Materials /> : home || archive ? (
+        catalog.error ? <p className="reader">{catalog.error}</p> : !catalog.data ? <p className="reader">读取课程…</p> :
+        archive ? <Archive catalog={catalog.data} /> :
+        <Library catalog={catalog.data} materials={!!data?.materials} releases={current}
+          flagged={courses.filter(c => !current.includes(c) && Object.keys(c.trial_notes).length > 0)} />
+      ) : meta ? (
         <Course meta={meta} />
       ) : (
         <main className="reader">

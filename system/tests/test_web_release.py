@@ -35,6 +35,23 @@ def client(sample, tmp_path, capsys):
     return create_app(Settings(tmp_path)).test_client()
 
 
+def test_trial_notes_are_scoped_to_a_release_and_known_edges(client, tmp_path):
+    (meta,) = client.get("/api/meta").json["courses"]
+    graph = client.get("/api/graph").json
+    assert meta["chunk_count"] > 0
+    rid = meta["release_id"]
+    edge = graph["edges"][0]["id"]
+    path = tmp_path / "indexes" / "trial-notes.json"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps({"release_id": rid, "notes": {edge: "核对方向"}}), "utf8")
+    assert client.get("/api/meta?history=1").json["courses"][0]["trial_notes"] == {edge: "核对方向"}
+    assert client.get("/api/graph").json == graph
+    path.write_text(json.dumps({"release_id": "other", "notes": {edge: "核对方向"}}), "utf8")
+    assert client.get("/api/meta").json["courses"][0]["trial_notes"] == {}
+    path.write_text(json.dumps({"release_id": rid, "notes": {"missing": "stale"}}), "utf8")
+    assert client.get("/api/meta").status_code == 409
+
+
 def test_views_pin_release_and_only_show_matching_explanations(client):
     (meta,) = client.get("/api/meta").json["courses"]
     assert meta["purpose"] == "trial"

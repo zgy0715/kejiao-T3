@@ -5,7 +5,7 @@ from collections import defaultdict
 from ..contracts import stable_id, relation_key
 from ..llm.plan import digest
 from ..preparation.segments import trace
-from .extraction import Extraction, locate
+from .extraction import locate
 from .names import candidates, freeze, normalize
 
 
@@ -48,8 +48,7 @@ class Source:
         for task in plan.tasks:
             if task.source == source:
                 payload = responses[task.request_id]
-                task.validate(payload)
-                self.collect(task, offsets[task.chunk_id], Extraction.model_validate(payload))
+                self.collect(task, offsets[task.chunk_id], task.validate(payload))
         self.records.extend(self.evidence.values())
         self.records.extend(self.items.values())
 

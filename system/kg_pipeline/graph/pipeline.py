@@ -16,8 +16,10 @@ class Paused(Exception):
 
 
 def build(bundle, config, lexicon, data, send=None, *, offsets=None, limit=None,
-          request_id=None, progress=None):
+          request_id=None, progress=None, relation_prompt="original"):
     """Return complete source graphs or a resumable job report. send=None only reads checkpoints."""
+    if relation_prompt not in {"original", "direction-2"}:
+        raise ValueError("unknown relation prompt")
     root = data / "runs"
     if offsets is None:
         offsets = {c["chunk_id"]: identity_offsets(c) for c in bundle if c["record_type"] == "Chunk"}
@@ -65,7 +67,7 @@ def build(bundle, config, lexicon, data, send=None, *, offsets=None, limit=None,
     def review(src, stage, objects, version):
         if not objects:
             return []
-        plan = judgments(base, src.source, stage, objects, version)
+        plan = judgments(base, src.source, stage, objects, version, relation_prompt=relation_prompt)
         credentials, _ = run(plan)
         decisions = decide(plan, root)
         validate_bundle(credentials + decisions)
@@ -105,6 +107,8 @@ def build(bundle, config, lexicon, data, send=None, *, offsets=None, limit=None,
         graphs = {}
         for src in sources:
             decisions = []
+            if relation_prompt != "original":
+                src.audit["relation_prompt"] = relation_prompt
             for stage, objects in src.group(version).items():
                 decisions.extend(review(src, stage, objects, version))
             src.audit["accounting"] = {r["attempt_id"]: charges[r["attempt_id"]] for r in src.records

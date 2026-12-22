@@ -2,7 +2,7 @@
 
 基于大模型知识抽取的课程知识图谱系统设计与实现 · 选题三
 
-**Phase 7 开发中 · 0.7.2**　提供[离线章节核查与本地资料阅读](system/docs/CHAPTER_AUDIT.md)、[按用途冻结构图范围](system/docs/SOURCE_GRAPHS.md)和 [X01 复核估价](system/docs/RESEARCH.md)。公开演示只使用合成数据。真实构图、正式发布与中期实验仍待验收。
+**Phase 7 开发中 · 0.7.3**　支持[课程总览与只读历史图谱](system/docs/WEB.md)、[本地资料阅读](system/docs/CHAPTER_AUDIT.md)、[编号引用与分源构图](system/docs/SOURCE_GRAPHS.md)和 [X01 复核估价](system/docs/RESEARCH.md)。已在本机完成真实小样本双源试跑，整讲、整章及中期实验待验。公开演示只使用合成数据。
 
 ## Windows 快速启动
 

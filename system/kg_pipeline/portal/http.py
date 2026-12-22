@@ -2,12 +2,13 @@
 
 from flask import Blueprint, abort, request
 
+from ..llm.storage import load
 from .cards import positions
 from .query import evidence, filtered, number, page, search
 from .release import current, read
 
 
-def metadata(bundle):
+def metadata(bundle, data=None):
     release = bundle["release"]
     report = bundle["report"]
     snap = report["snapshot"]
@@ -15,7 +16,21 @@ def metadata(bundle):
     for r in bundle["records"]:
         if r["record_type"] == "Snapshot":
             views[r["source_kind"]] = r["snapshot_id"]
-    return dict(release, views=views, chapters=snap["chapter_ids"], redirects=report["redirects"])
+    notes = {}
+    if data is not None and release["purpose"] == "trial":
+        path = data / "indexes/trial-notes.json"
+        if path.exists():
+            index = load(path)
+            if not isinstance(index, dict):
+                raise ValueError("invalid trial notes")
+            if index["release_id"] == release["release_id"]:
+                notes = index["notes"]
+                if (not isinstance(notes, dict) or not notes.keys() <= {e["id"] for e in report["edges"]}
+                        or not all(isinstance(v, str) and v.strip() for v in notes.values())):
+                    raise ValueError("invalid trial annotations")
+    chunks = {r["chunk_id"] for r in bundle["records"] if r["record_type"] == "Chunk"}
+    return dict(release, views=views, chapters=snap["chapter_ids"], redirects=report["redirects"],
+                chunk_count=len(chunks), trial_notes=notes)
 
 
 def select(root, args):
@@ -131,6 +146,24 @@ def portal(data, answer, validate, similarity):
     def invalid(error):
         return dict(code="INVALID_RELEASE", error="发布校验失败，请检查本地版本"), 409
 
+    @api.get("/pilots")
+    def pilots():
+        from ..graph.pilot import inspection
+
+        return inspection(data)
+
+    @api.get("/archive")
+    def archive_index():
+        from .archive import catalog
+
+        return catalog(data)
+
+    @api.get("/archive/<version>/<course>")
+    def archive_graph(version, course):
+        from .archive import graph
+
+        return graph(data, version, course, request.args)
+
     @api.get("/materials")
     def materials():
         from .materials import reader
@@ -150,19 +183,17 @@ def portal(data, answer, validate, similarity):
     @api.get("/meta")
     def meta():
         if "release_id" in request.args:
-            return dict(courses=[metadata(read(root, request.args["release_id"]))])
+            return dict(courses=[metadata(read(root, request.args["release_id"]), data)])
         choices = current(root)
         active = [b["release"]["release_id"] for b in choices]
         if request.args.get("history") == "1":
             ids = {b["release"]["release_id"] for b in choices}
             for file in sorted(root.glob("*.json")):
                 if len(file.stem) == 64 and not file.stem.startswith("current-"):
-                    from ..llm.storage import load
-
                     rid = load(file)["release"]["release_id"]
                     if rid not in ids:
                         choices.append(read(root, rid))
-        return dict(courses=[metadata(b) for b in choices], current=active,
+        return dict(courses=[metadata(b, data) for b in choices], current=active,
                     materials=(data / "indexes/reader.json").is_file())
 
     @api.get("/search")

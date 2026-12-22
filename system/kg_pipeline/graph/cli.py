@@ -33,6 +33,7 @@ def register(commands):
             p.add_argument("--plan", type=Path)
             p.add_argument("--config", type=Path, required=action != "estimate")
         if action in {"run", "replay"}:
+            p.add_argument("--relation-prompt", choices=("original", "direction-2"), default="original")
             p.add_argument("--lexicon", type=Path, help="Frozen vectors and rules. Omit to stop after extraction")
         if action == "estimate":
             p.add_argument("--workload", type=Path)
@@ -158,7 +159,8 @@ def dispatch(args, data):
             print(summary["job_id"], summary["accepted"], "/", summary["planned"], file=sys.stderr)
 
         result = build(bundle, cfg, lexicon, data, send, offsets=offsets, limit=limit,
-                       request_id=getattr(args, "request_id", None), progress=progress)
+                       request_id=getattr(args, "request_id", None), progress=progress,
+                       relation_prompt=getattr(args, "relation_prompt", "original"))
         if result["graphs"]:
             result["graphs"] = export(data, result["graphs"])
         print(json.dumps(result, ensure_ascii=False, indent=2))

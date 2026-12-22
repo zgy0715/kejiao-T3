@@ -38,6 +38,11 @@ def main(argv: list[str] | None = None) -> int:
     publish.add_argument("--review", type=Path)
     publish.add_argument("--media", type=Path)
     commands.add_parser("releases", help="List current releases")
+    pilots = commands.add_parser("pilots", help="Register verified extraction ledgers for local inspection")
+    pilots.add_argument("directory", type=Path)
+    pilots.add_argument("--config", type=Path, required=True)
+    pilots.add_argument("--versions", nargs="+", choices=("graph-1","graph-2","graph-3"), required=True)
+    commands.add_parser("archive", help="Index local MVP display graphs for browsing only").add_argument("directory", type=Path)
     commands.add_parser("web-demo", help="Publish the synthetic search lesson").add_argument("--media", type=Path)
     args = parser.parse_args(argv)
 
@@ -49,6 +54,23 @@ def main(argv: list[str] | None = None) -> int:
     try:
         settings = load_settings()
         configure_logging(settings)
+        if args.command == "pilots":
+            import json
+            from .graph.pilot import register as register_trials
+            from .llm import Config
+            from .llm.cli import read
+
+            config = Config.model_validate(read(args.config))
+            configs = [config.model_copy(update={"prompt_version": v}) for v in args.versions]
+            bundle, offsets = graph.prepared(args.directory)
+            print(json.dumps(register_trials(settings.data_dir, args.directory, bundle, offsets, configs)))
+            return 0
+        if args.command == "archive":
+            import json
+            from .portal.archive import register as index_archive
+
+            print(json.dumps(index_archive(settings.data_dir, args.directory), ensure_ascii=False))
+            return 0
         if args.command == "web-demo":
             import json
             from .portal.demo import demo

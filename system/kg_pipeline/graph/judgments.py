@@ -36,14 +36,46 @@ def check_vote(stage, refs, data):
             or (vote.verdict in {"support", "contradict", "different", "same"} and not ids)
             or (vote.verdict == "same" and ids != refs)):
         raise ProviderError("invalid_citation")
+    return vote.model_dump()
 
 
-def judgments(base, source, stage, objects, version):
-    return judgment_plan(base.config, base.metadata, source, stage, objects, version)
+def short_vote(stage, aliases, data):
+    checked = check_vote(stage, set(aliases), data)
+    checked["evidence_ids"] = [aliases[k] for k in checked["evidence_ids"]]
+    return checked
 
 
-def judgment_plan(cfg, context, source, stage, objects, version):
+def short_input(data, refs):
+    aliases = {f"E{i}": ref for i, ref in enumerate(refs, 1)}
+    keys = {ref: code for code, ref in aliases.items()}
+    target = data["target"]
+    if "pair" in target:
+        target = dict(target, pair=[dict(x, evidence_id=keys[x["evidence_id"]]) for x in target["pair"]])
+    return dict(target=target, evidence={k:data["evidence"][v] for k,v in aliases.items()}), aliases
+
+
+def judgments(base, source, stage, objects, version, *, relation_prompt="original"):
+    return judgment_plan(base.config, base.metadata, source, stage, objects, version,
+                         relation_prompt=relation_prompt)
+
+
+def judgment_plan(cfg, context, source, stage, objects, version, *, relation_prompt="original"):
+    if relation_prompt not in {"original", "direction-2"}:
+        raise ValueError("unknown relation prompt")
     prompt = GUARD + "\n" + TASKS[stage]
+    short = cfg.prompt_version == "graph-3"
+    if short:
+        prompt += "原句编号限本次 evidence 中的键（如 E1）。依据不足时用空数组。"
+        if stage == "relation":
+            prompt += "同义或翻译不是包含；操作对象、输入、输出、结果或属性不是使用场景。不要基于常识补全。"
+    if stage == "relation" and relation_prompt == "direction-2":
+        prompt += (
+            "先独立复述原句断言，再逐项核对候选 head、type、tail、condition。"
+            "contains 仅接受 head 是大类而 tail 是其子类，或 head 是整体而 tail 是其结构组成。"
+            "如原句说甲是乙的一种、特例或特殊情况，仅能证明乙 contains 甲。若给出相反方向，判 contradict。"
+            "某对象的属性、指标、数值范围、约束、术语释义和别名均不能证明结构组成，缺少其他依据判 insufficient。"
+            "不得自行调换候选两端、替换类型或省略条件后判 support。"
+        )
     if stage != "synonym":
         prompt += "判定为 support、contradict 或 insufficient。只列真正支持该判定的原句编号，排除无关引文。"
     prompt += '只输出 JSON {"verdict":"标签","reason":"简短依据","evidence_ids":["所给原句ID"]}。'
@@ -54,19 +86,23 @@ def judgment_plan(cfg, context, source, stage, objects, version):
                                        "prompt_hash", "config_hash", "model", "policy_version")}
     tasks = []
     for key, data in sorted(objects.items()):
+        refs = sorted(data["evidence"])
+        validate = partial(check_vote, stage, set(refs))
+        if short:
+            data, aliases = short_input(data, refs)
+            validate = partial(short_vote, stage, aliases)
         body = dict(model=cfg.model, temperature=cfg.temperature, max_tokens=cfg.max_tokens,
                     response_format={"type": "json_object"}, messages=[
             {"role": "system", "content": prompt},
             {"role": "user", "content": json.dumps(data, ensure_ascii=False, sort_keys=True)}])
         if cfg.thinking == "disabled":
             body["thinking"] = {"type": "disabled"}
-        refs = sorted(data["evidence"])
         decision, requests = judgment_ids(**common, stage=stage, object_key=key,
             input_hash=digest([body, source, version, context]), evidence_ids=refs,
             provider=cfg.provider, model_revision=cfg.model_revision)
         for number, request in enumerate(requests, 1):
             tasks.append(Task(request, None, source, number, key, body, digest(body),
-                              partial(check_vote, stage, set(refs)), stage, decision))
+                              validate, stage, decision))
     return Plan(cfg, cfg.account + "." + digest(metadata)[:32], metadata, tuple(tasks))
 
 
@@ -81,8 +117,7 @@ def decide(plan, root):
         votes = []
         for task in group:
             if task.request_id in results:
-                answer = results[task.request_id]
-                task.validate(answer)
+                answer = task.validate(results[task.request_id])
                 votes.append(dict(answer, request_id=task.request_id))
         labels = [v["verdict"] for v in votes]
         verdict = None

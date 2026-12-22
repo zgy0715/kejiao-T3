@@ -1,6 +1,6 @@
 [project]
 name = "kejiao-t3"
-version = "0.7.2"
+version = "0.7.3"
 description = "Local course knowledge graph toolkit"
 requires-python = ">=3.13,<3.14"
 dependencies = [

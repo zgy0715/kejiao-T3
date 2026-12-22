@@ -29,6 +29,9 @@ def create_app(settings: Settings | None = None, *, answer=None, validate=None, 
     @app.get("/ask")
     @app.get("/insights")
     @app.get("/materials")
+    @app.get("/archive")
+    @app.get("/pilots")
+    @app.get("/learn")
     @app.get("/health")
     def index():
         if not (WEB_DIST / "index.html").is_file():

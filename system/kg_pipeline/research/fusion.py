@@ -125,6 +125,8 @@ def fuse(inputs):
         unavailable = "incomplete_coverage"
     elif any(set(s.snap["chapter_ids"]) != set(base["chapter_ids"]) for s in inputs):
         unavailable = "chapter_mismatch"
+    elif len({s.audit.get("relation_prompt", "original") for s in inputs}) > 1:
+        unavailable = "experiment_mismatch"
     elif any(any(s.snap[k] != base[k] for k in ("dataset_version", "config_hash", "prompt_hash", "model"))
              for s in inputs) or len({(r["experiment_id"], r["group_no"]) for s in inputs
                                       for r in s.runs.values()}) != 1:

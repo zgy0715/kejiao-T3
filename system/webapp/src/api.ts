@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 
 export type View = 'ppt' | 'sub' | 'merged'
 export type Meta = {
+  chunk_count: number
+  trial_notes: Record<string, string>
   course_id: string
   scope_id: string
   release_id: string

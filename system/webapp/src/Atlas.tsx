@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { init, use } from 'echarts/core'
 import { GraphChart } from 'echarts/charts'
+import { LabelLayout } from 'echarts/features'
 import { SVGRenderer } from 'echarts/renderers'
 import { ReactFlow, Background } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { chapterName, types, type Graph, type Edge } from './api'
 
-use([GraphChart, SVGRenderer])
+use([GraphChart, SVGRenderer, LabelLayout])
 const colors = { ppt: '#4865c5', sub: '#138574', both: '#6152ab', candidate: '#cb632a' }
 const sourceColor = (keys: string[]) =>
   keys.length > 1 ? colors.both : keys[0] === 'ppt' ? colors.ppt : colors.sub
@@ -38,13 +39,17 @@ export function Chapters({ chapters, choose }: { chapters: string[]; choose: (ch
 }
 
 type AtlasProps = {
-  graph: Graph
+  graph: {
+    nodes: Pick<Graph['nodes'][number], 'id' | 'name' | 'x' | 'y' | 'roles'>[]
+    edges: Edge[]
+  }
   center: string
   pick: (id: string) => void
   inspect: (e: Edge) => void
   selected?: string
+  notes?: Record<string, string>
 }
-export function Atlas({ graph, center, pick, inspect, selected }: AtlasProps) {
+export function Atlas({ graph, center, pick, inspect, selected, notes }: AtlasProps) {
   const ref = useRef<HTMLDivElement>(null)
   const actions = useRef({ pick, inspect })
   actions.current = { pick, inspect }
@@ -58,23 +63,48 @@ export function Atlas({ graph, center, pick, inspect, selected }: AtlasProps) {
     const draw = () => {
       const w = instance.getWidth(),
         h = instance.getHeight()
-      const small = w < 380
+      const small = w < 500
+      const dense = nodes.length > 12
+      const crowded = nodes.length > 100
+      const horizontal = dense ? 36 : small ? 54 : 78
+      const vertical = dense ? 32 : 60
+      const halfWidth = Math.max(1, w / 2 - horizontal)
+      const halfHeight = Math.max(1, h / 2 - vertical)
+      const xSpan = Math.max(1, ...nodes.map(n => Math.abs(n.x)))
+      const ySpan = Math.max(1, ...nodes.map(n => Math.abs(n.y)))
+      const labelCount = Math.min(crowded ? 12 : 22, Math.max(4, Math.floor(w * h / 24000)))
       const radius = Math.min(1, w / 460, h / 370)
       const size = Math.max(42, Math.round(66 * radius))
-      const data = nodes.map((n) => {
+      const data = nodes.map((n, i) => {
         const main = n.id === center
-        const { x, y } = n
+        const x = n.x * halfWidth / xSpan
+        const y = n.y * halfHeight / ySpan
         const color = sourceColor(Object.keys(n.roles))
+        if (dense) {
+          const prominent = main || i < labelCount
+          const size = main ? 25 : prominent ? 16 : crowded ? 7 : 10
+          return {
+            id: n.id, name: n.name, x, y, symbolSize: size,
+            itemStyle: { color, borderColor: '#fff', borderWidth: 1.5 },
+            label: {
+              show: prominent, position: 'bottom', distance: 3, color: '#172e49',
+              fontWeight: 600, fontSize: 12, backgroundColor: '#fffffff0', borderRadius: 3,
+              padding: [2, 3], formatter: () => n.name, width: Math.min(112,n.name.length*12+3), overflow: 'truncate',
+            },
+            emphasis: { label: { show: true, overflow: 'none', backgroundColor: '#fff' } },
+          }
+        }
         const wide = n.name.length > 3
         const labelSize=small?12:main?16:14
-        const width=Math.min(small?84:140,n.name.length*labelSize+26)
+        const textWidth = Array.from(n.name).reduce((sum, ch) => sum + (ch.charCodeAt(0) < 128 ? 0.58 : 1), 0) * labelSize
+        const width = Math.min(small ? 88 : 140, Math.ceil(textWidth) + 24)
         return {
           id: n.id,
           name: n.name,
           x,
           y,
           symbol:wide?'roundRect':'circle',
-          symbolSize: wide?[width, n.name.length*labelSize>width-12 ? 60 : 44]:main ? size + 14 : size,
+          symbolSize: wide ? [width, textWidth > width - 12 ? 52 : small ? 36 : 44] : main ? size + 14 : size,
           itemStyle: {
             color: main ? color : '#fff',
             borderColor: color,
@@ -92,7 +122,7 @@ export function Atlas({ graph, center, pick, inspect, selected }: AtlasProps) {
             fontSize: labelSize,
             fontWeight: 600,
             width: wide ? width-10 : size,
-            overflow: 'breakAll',
+            overflow: 'break',
             backgroundColor: 'transparent',
             padding: 2,
           },
@@ -107,17 +137,18 @@ export function Atlas({ graph, center, pick, inspect, selected }: AtlasProps) {
               layout: 'none',
               roam: true,
               draggable: true,
-              scaleLimit: { min: 0.4, max: 3 },
-              left: small ? 54 : 78,
-              right: small ? 54 : 78,
-              top: 68,
-              bottom: 80,
+              scaleLimit: { min: 0.4, max: dense ? 9 : 3 },
+              ...(dense ? { labelLayout: { hideOverlap: true } } : {}),
+              left: horizontal,
+              right: horizontal,
+              top: vertical,
+              bottom: vertical,
               // Invisible bounds keep the plot transform stable for a single point or collinear neighbours.
               data: [
                 ...data,
                 ...[-1, 1].map((sign) => ({
-                  x: sign * 300,
-                  y: sign * 240,
+                  x: sign * halfWidth,
+                  y: sign * halfHeight,
                   silent: true,
                   symbol: 'none',
                   label: { show: false },
@@ -129,23 +160,25 @@ export function Atlas({ graph, center, pick, inspect, selected }: AtlasProps) {
                 const pair = links.filter(
                   (x) => (x.key[0] === a && x.key[2] === b) || (x.key[0] === b && x.key[2] === a),
                 )
-                const color = edgeColor(e)
+                const flagged = !!notes?.[e.id]
+                const color = flagged ? '#ad4a18' : edgeColor(e)
                 return {
                   source: a,
                   target: b,
                   id: e.id,
                   symbol: ['none', k === 'contrasts' ? 'none' : 'arrow'],
-                  symbolSize: [0, 9],
+                  symbolSize: [0, dense ? 5 : 9],
                   lineStyle: {
                     color,
-                    opacity: 1,
-                    width: e.id === selected ? 4 : 1.8,
-                    type: k === 'contrasts' ? 'dashed' : 'solid',
-                    curveness: pair.length > 1 ? 0.26 : 0.04,
+                    opacity: dense && e.id !== selected ? 0.45 : 1,
+                    width: e.id === selected ? 4 : dense ? 1.2 : 1.8,
+                    type: flagged || k === 'contrasts' ? 'dashed' : 'solid',
+                    curveness: pair.length > 1 ?
+                      (a < b ? 1 : -1) * (pair.indexOf(e) - (pair.length-1)/2) * 0.33 : 0.04,
                   },
                   label: {
-                    show: true,
-                    formatter: types[k],
+                    show: !dense,
+                    formatter: flagged ? '待复核' : types[k],
                     fontSize: 12,
                     color,
                     backgroundColor: '#fff',
@@ -176,7 +209,7 @@ export function Atlas({ graph, center, pick, inspect, selected }: AtlasProps) {
       observer.disconnect()
       instance.dispose()
     }
-  }, [graph, center, reset, selected])
+  }, [graph, center, reset, selected, notes])
   const zoom = (factor: number) =>
     chart.current?.dispatchAction({
       type: 'graphRoam',

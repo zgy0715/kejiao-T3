@@ -3,7 +3,7 @@
 from collections import defaultdict
 
 from ..contracts import relation_key, stable_id, validate_bundle
-from ..graph.extraction import PROMPT
+from ..graph.extraction import extraction_config
 from ..graph.judgments import decide, judgment_plan
 from ..graph.names import normalize
 from ..graph.snapshot import supported
@@ -75,7 +75,7 @@ def recount(*graphs, data, config, chapter=None, round_no=None, surface=False, s
     scope = stable_id("scope", course, [parent, chapter, round_no, surface])
     result = dict(scope_id=scope, parent_comparison_id=parent, status="pending", chapter=chapter,
                   round_no=round_no, surface=surface, judgments=[], sources={}, purpose="diagnostic")
-    cfg = config.model_copy(update=dict(prompt=PROMPT, prompt_version="graph-1"))
+    cfg = extraction_config(config)
     cfg_hash = digest(cfg.model_dump(exclude={"account", "budget_cny"}))
     nodes = {n["id"]: n for n in report["nodes"]}
     inputs = sorted(map(Input, graphs), key=lambda s: s.kind)
@@ -92,7 +92,8 @@ def recount(*graphs, data, config, chapter=None, round_no=None, surface=False, s
         for stage, targets in objects.items():
             if not targets:
                 continue
-            plan = judgment_plan(cfg, context, src.kind, stage, targets, scope)
+            plan = judgment_plan(cfg, context, src.kind, stage, targets, scope,
+                                 relation_prompt=src.audit.get("relation_prompt", "original"))
             result["judgments"].append(dict(job_id=plan.job_id, source=src.kind, stage=stage,
                                             requests=len(plan.tasks), inputs=targets))
             if send is not None:
