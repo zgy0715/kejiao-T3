@@ -9,7 +9,7 @@ from ..contracts.base import Model, Text
 from ..llm import replay
 from ..llm.engine import ProviderError
 from ..llm.plan import GUARD, Plan, Task, digest
-from .extraction import RULES
+from .extraction import COURSE_MAPPING_VERSIONS, NUMBERED_VERSIONS, RULES
 
 POLICY = "source-1"
 TASKS = {
@@ -60,13 +60,13 @@ def judgments(base, source, stage, objects, version, *, relation_prompt="origina
 
 
 def judgment_plan(cfg, context, source, stage, objects, version, *, relation_prompt="original"):
-    if relation_prompt not in {"original", "direction-2"}:
+    if relation_prompt not in {"original", "direction-2", "direction-3"}:
         raise ValueError("unknown relation prompt")
     prompt = GUARD + "\n" + TASKS[stage]
-    short = cfg.prompt_version == "graph-3"
+    short = cfg.prompt_version in NUMBERED_VERSIONS
     if short:
         prompt += "原句编号限本次 evidence 中的键（如 E1）。依据不足时用空数组。"
-        if stage == "relation":
+        if stage == "relation" and relation_prompt != "direction-3":
             prompt += "同义或翻译不是包含；操作对象、输入、输出、结果或属性不是使用场景。不要基于常识补全。"
     if stage == "relation" and relation_prompt == "direction-2":
         prompt += (
@@ -76,6 +76,26 @@ def judgment_plan(cfg, context, source, stage, objects, version, *, relation_pro
             "某对象的属性、指标、数值范围、约束、术语释义和别名均不能证明结构组成，缺少其他依据判 insufficient。"
             "不得自行调换候选两端、替换类型或省略条件后判 support。"
         )
+    if stage == "relation" and relation_prompt == "direction-3":
+        prompt += (
+            "contains 方向从大类到子类、整体到组成、教学主题到明确子主题。"
+            "若原句说甲是乙的子类，只能证明乙 contains 甲，相反方向判 contradict。"
+            "属性、数值范围、步骤和别名不能证明包含。"
+            "applied_in 从方法或概念指向明确应用对象或场景。可复用的数据结构可以是方法操作的对象；"
+            "原文说明在该结构实现方法、或使用方法解决明确问题时可以支持。"
+            "仅输入变量、单个数值、结果、属性、必要条件或一般相关不足以成立。"
+            "逐个核对给出的两端、类型和条件，不可补充原文没有的条件。"
+            "若相邻原句共同确定被指代的概念，可以用这些连续原句证明关系。"
+        )
+    if cfg.prompt_version in COURSE_MAPPING_VERSIONS and stage == "explanation":
+        prompt += (
+            "可由连续的标题、正文和例子共同独立解释可复用概念。"
+            "如果原句说明完整定义、关键特征的意义或可复用方法，可支持；"
+            "一次运算结果、临时变量、孤立属性或仅列出名字不足。"
+            "选择每一条自身足以说明的引文编号，多个等价或重叠的合格证据均应列出。"
+        )
+    if stage == "synonym" and source == "course":
+        prompt += "同一门课程的名称可能来自课件或字幕。只依据两段原句判断名称身份，不能把两个不同粒度的概念合并。"
     if stage != "synonym":
         prompt += "判定为 support、contradict 或 insufficient。只列真正支持该判定的原句编号，排除无关引文。"
     prompt += '只输出 JSON {"verdict":"标签","reason":"简短依据","evidence_ids":["所给原句ID"]}。'

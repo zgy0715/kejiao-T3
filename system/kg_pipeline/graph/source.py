@@ -1,11 +1,12 @@
 """Materialize local mentions, freeze identities, then group by run and canonical key."""
 
 from collections import defaultdict
+import re
 
 from ..contracts import stable_id, relation_key
 from ..llm.plan import digest
 from ..preparation.segments import trace
-from .extraction import locate
+from .extraction import COURSE_MAPPING_VERSIONS, locate
 from .names import candidates, freeze, normalize
 
 
@@ -17,6 +18,7 @@ class Source:
     def __init__(self, source, bundle, plan, offsets, responses, credentials):
         self.source = source
         self.course = plan.metadata["course_id"]
+        self.prompt_version = plan.config.prompt_version
         self.chunks = {r["chunk_id"]: r for r in bundle
                        if r["record_type"] == "Chunk" and r["source_kind"] == source}
         self.records = [r for r in bundle if r["record_type"] == "Scope"
@@ -57,6 +59,10 @@ class Source:
 
     def collect(self, task, offsets, result):
         chunk = self.chunks[task.chunk_id]
+        if self.prompt_version == "graph-5":
+            self.audit.setdefault("candidate_rejections", []).extend(
+                dict(r, request_id=task.request_id, chunk_id=task.chunk_id, round=task.number)
+                for r in result.candidate_rejections)
 
         def citation(row):
             proof = locate(chunk, offsets, row)
@@ -82,14 +88,24 @@ class Source:
                     dict(kind=d.kind, evidence_id=citation(d)["evidence_id"]) for d in item.details]))
             local.append(mid)
         for edge in result.relations:
-            self.edges.append(dict(head=local[edge.head], tail=local[edge.tail], type=edge.type,
-                basis=edge.basis, condition=edge.condition.strip(), run_id=task.run_id,
-                evidence_id=citation(edge)["evidence_id"]))
+            row = dict(head=local[edge.head], tail=local[edge.tail], type=edge.type,
+                       basis=edge.basis, condition=edge.condition.strip(), run_id=task.run_id,
+                       evidence_id=citation(edge)["evidence_id"])
+            if self.prompt_version in COURSE_MAPPING_VERSIONS and edge.type == "contains":
+                child = re.escape(result.items[edge.head].name)
+                parent = re.escape(result.items[edge.tail].name)
+                phrase = rf"{child}\s*是\s*{parent}\s*的\s*(?:特殊情况|特例|子类|一种)"
+                reverse = rf"{parent}\s*是\s*{child}\s*的\s*(?:特殊情况|特例|子类|一种)"
+                if re.search(phrase, edge.quote) and not re.search(reverse, edge.quote):
+                    row["raw_endpoints"] = [row["head"], row["tail"]]
+                    row["head"], row["tail"] = row["tail"], row["head"]
+                    row["direction_basis"] = "explicit_subclass_phrase"
+            self.edges.append(row)
 
     def review(self, target, refs):
         return dict(target=target, evidence={key: self.evidence[key]["quote"] for key in sorted(set(refs))})
 
-    def synonyms(self, lexicon):
+    def prepare_names(self, lexicon):
         resolved = []
         for (mid, name, eid), row in zip(self.mentions, self.audit["items"], strict=True):
             if row["implicit"]:
@@ -103,6 +119,9 @@ class Source:
                 self.audit["naming"][mid] = dict(term=name, **lexicon.features[name].model_dump())
             resolved.append((mid, name, eid))
         self.mentions = resolved
+
+    def synonyms(self, lexicon):
+        self.prepare_names(lexicon)
         self.pairs, self.scores = candidates(self.mentions, lexicon)
         proofs = {mid: eid for mid, _, eid in self.mentions}
         names = {mid: name for mid, name, _ in self.mentions}
@@ -113,6 +132,11 @@ class Source:
     def resolve(self, decisions, lexicon):
         verdicts = {d["target_id"]: d["verdict"] for d in decisions}
         ids, conflicts = freeze(self.course, self.mentions, self.pairs, verdicts, lexicon.aliases)
+        self.apply_identities(ids, conflicts, self.scores, decisions, lexicon)
+        return digest([self.mapping, ids, verdicts])
+
+    def apply_identities(self, ids, conflicts, scores, decisions, lexicon):
+        ids = {name: ids[name] for name in {normalize(raw) for _, raw, _ in self.mentions}}
         self.audit.update(conflicts=conflicts, normalized_ids=ids)
         redirects = {}
         names = defaultdict(set)
@@ -127,9 +151,8 @@ class Source:
         preferred = {normalize(n) for n in lexicon.aliases}
         self.names = {cid: sorted(values, key=lambda x: (normalize(x) not in preferred, normalize(x), x))
                       for cid, values in names.items()}
-        self.mapping = self.record("Mapping", candidate_scores=self.scores, redirects=redirects,
+        self.mapping = self.record("Mapping", candidate_scores=scores, redirects=redirects,
             decisions=[d["decision_id"] for d in decisions], encoder_revision=lexicon.revision)
-        return digest([self.mapping, ids, verdicts])
 
     def group(self, version):
         self.mapping["mapping_version"] = version

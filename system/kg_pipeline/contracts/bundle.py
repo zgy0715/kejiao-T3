@@ -167,7 +167,13 @@ def check_request(request: Request, index: Index) -> None:
     if request.accepted_attempt_id:
         accepted = index[request.accepted_attempt_id]
         if (accepted.request_id != request.request_id or not accepted.finished_at
-                or accepted.error or accepted.cache_hit or not accepted.response_ref):
+                or accepted.cache_hit):
+            raise ValueError("accepted attempt must be a successful independent response")
+        if request.revalidation:
+            if (accepted.error != "invalid_output" or accepted.response_ref
+                    or not accepted.provider_request_id or not accepted.usage.input_tokens):
+                raise ValueError("revalidation must refer to an original rejected provider response")
+        elif accepted.error or not accepted.response_ref:
             raise ValueError("accepted attempt must be a successful independent response")
     if request.run_id:
         run = index[request.run_id]

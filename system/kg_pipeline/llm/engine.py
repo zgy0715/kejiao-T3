@@ -114,13 +114,20 @@ def _attempt(state, task, config, directory, send):
             if task.validate:
                 # Isolate model text only. Never cache headers, credentials or a usable response ref.
                 try:
-                    raw = response["choices"][0]["message"]["content"]
+                    choice = response["choices"][0]
+                    raw = choice["message"]["content"]
+                    finish_reason = choice.get("finish_reason")
+                    tool_calls = bool(choice["message"].get("tool_calls"))
                 except (TypeError, KeyError, IndexError):
                     raw = None
+                    finish_reason = None
+                    tool_calls = None
                 name = f"rejected-{len(state['attempts'])}.json"
-                save(directory / name, dict(request_id=task.request_id, invalid_reason=exc.code,
-                                            content=raw if isinstance(raw, str) else None))
-                charge["rejected_ref"] = name
+                rejection = dict(request_id=task.request_id, invalid_reason=exc.code,
+                                 content=raw if isinstance(raw, str) else None,
+                                 finish_reason=finish_reason, tool_calls=tool_calls)
+                save(directory / name, rejection)
+                charge.update(rejected_ref=name, rejected_hash=digest(rejection))
             raise
     except (TimeoutError, OSError) as exc:
         attempt["error"] = "timeout" if isinstance(exc, TimeoutError) else "transport_error"

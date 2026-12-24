@@ -41,7 +41,7 @@ def main(argv: list[str] | None = None) -> int:
     pilots = commands.add_parser("pilots", help="Register verified extraction ledgers for local inspection")
     pilots.add_argument("directory", type=Path)
     pilots.add_argument("--config", type=Path, required=True)
-    pilots.add_argument("--versions", nargs="+", choices=("graph-1","graph-2","graph-3"), required=True)
+    pilots.add_argument("--versions", nargs="+", choices=("graph-1","graph-2","graph-3","graph-4","graph-5"), required=True)
     commands.add_parser("archive", help="Index local MVP display graphs for browsing only").add_argument("directory", type=Path)
     commands.add_parser("web-demo", help="Publish the synthetic search lesson").add_argument("--media", type=Path)
     args = parser.parse_args(argv)

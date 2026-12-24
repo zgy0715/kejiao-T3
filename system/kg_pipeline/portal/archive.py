@@ -148,12 +148,34 @@ def layout(count, links):
     return [[round(300 * x / sqrt(count), 2), round(240 * y / sqrt(count), 2)] for x, y in points]
 
 
+def overview(item, view, chapter, kind):
+    groups = []
+    memberships = Counter()
+    for cid in item["summary"]["chapters"]:
+        if chapter and cid != chapter:
+            continue
+        nodes, edges = merge(item["parts"], view, cid)
+        if kind:
+            edges = [e for e in edges if e["key"][1] == kind]
+        degree = Counter(n for e in edges for n in e["key"][::2])
+        if kind:
+            nodes = [n for n in nodes if degree[n["id"]]]
+        nodes.sort(key=lambda n: (-degree[n["id"]], -n["support"]))
+        names = [n["name"] for n in nodes]
+        memberships.update(names)
+        groups.append(dict(id=cid, count=len(names), relations=len(edges), topics=names[:4],
+                           shared=names))
+    for group in groups:
+        group["shared"] = [n for n in group["shared"] if memberships[n] > 1]
+    return groups
+
+
 def graph(data, version, course, args):
     actual, items = _load(data)
     if version != actual or course not in items:
         raise FileNotFoundError
     item = items[course]
-    params = {"view": ("merged", "ppt", "sub"), "scope": ("core", "full"),
+    params = {"view": ("merged", "ppt", "sub"), "scope": ("core", "full", "overview"),
               "chapter": ("", *item["summary"]["chapters"]), "kind": ("", *KINDS.values()),
               "expand": ("0", "1")}
     if set(args) - params.keys() - {"focus"} or any(
@@ -169,6 +191,42 @@ def graph(data, version, course, args):
         nodes = [n for n in nodes if degree[n["id"]]]
     nodes.sort(key=lambda n: -(degree[n["id"]] * 2 + min(n["support"], 6)))
     directory = [dict(name=n["name"], names=n["names"], degree=degree[n["id"]]) for n in nodes]
+    if not focus and args.get("scope") == "overview":
+        groups = overview(item, args.get("view", "merged"), args.get("chapter"), kind)
+        selected = []
+        if args.get("chapter"):
+            # Sample real one-hop branches, preserving endpoints, direction and evidence.
+            used = set()
+            ordered = sorted(edges, key=lambda e: (
+                -len(e["sources"]), -sum(degree[n] for n in e["key"][::2]), e["key"]))
+            for node in nodes:
+                root = node["id"]
+                if root in used:
+                    continue
+                branch = []
+                for edge in ordered:
+                    head, _, tail = edge["key"]
+                    if root not in (head, tail) or used.intersection((head, tail)):
+                        continue
+                    neighbour = tail if root == head else head
+                    if neighbour == root:
+                        continue
+                    used.add(neighbour)
+                    branch.append(edge)
+                    if len(branch) == 3 or len(selected) + len(branch) >= 9:
+                        break
+                if branch:
+                    used.add(root)
+                    selected.extend(branch)
+                if len(selected) >= 9:
+                    break
+            preview = [n for n in nodes if n["id"] in used] or nodes[:8]
+            for n in preview:
+                n.update(x=0, y=0, degree=degree[n["id"]])
+        else:
+            preview = []
+        return dict(purpose="archive", course=item["summary"], version=version, groups=groups,
+                    total_edges=len(edges), directory=directory, neighbours=0, nodes=preview, edges=selected)
     neighbours = []
     if focus:
         if not any(n["id"] == focus for n in nodes):

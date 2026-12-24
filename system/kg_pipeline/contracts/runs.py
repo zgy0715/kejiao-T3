@@ -44,6 +44,16 @@ class Run(Record):
         return self
 
 
+class Revalidation(Model):
+    policy: Literal["graph-5-candidate-2"]
+    reviewed_at: Timestamp
+    rejected_ref: Text
+    rejected_hash: Hash
+    response_hash: Hash
+    finish_reason: Literal["stop", "legacy_unrecorded"]
+    candidate_rejections: PositiveInt
+
+
 class Request(Record):
     record_type: Literal["Request"]
     request_id: ref("request")
@@ -56,11 +66,14 @@ class Request(Record):
     config_hash: Hash
     status: State
     accepted_attempt_id: ref("attempt") | None
+    revalidation: Revalidation | None = None
 
     @model_validator(mode="after")
     def check_binding(self):
         if (self.status == "complete") != bool(self.accepted_attempt_id):
             raise ValueError("only completed requests have an accepted attempt")
+        if self.revalidation and (self.stage != "extraction" or self.status != "complete"):
+            raise ValueError("offline revalidation requires a completed extraction request")
         if bool(self.run_id) != (self.stage == "extraction") or bool(self.run_id) == bool(self.decision_id):
             raise ValueError("bind extraction to a run and downstream votes to a decision")
         return self

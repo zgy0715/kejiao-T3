@@ -8,6 +8,7 @@ import { Materials } from './Materials'
 import { Pilots } from './Pilots'
 import { Library, Archive, type Catalog } from './Library'
 import './style.css'
+import './maps.css'
 
 const query = new URLSearchParams(location.search)
 const route = location.pathname
@@ -48,13 +49,14 @@ function App() {
       <header className="top">
         <a href="/" className="brand">
           <svg viewBox="0 0 36 36" width="33" height="33" fill="none">
-            <path d="M18 5 5 25l23 4L18 5Zm0 0-1 15-12 5m12-5 11 9" stroke="#90b6ff" strokeWidth="2" />
+            <rect width="36" height="36" rx="10" fill="#106b61"/>
+            <path d="M18 7 7 25l21 2L18 7Zm0 0-1 13-10 5m10-5 11 7" stroke="#bdebe4" strokeWidth="1.8" />
             <g fill="#fff">
-              <circle cx="18" cy="5" r="4" />
-              <circle cx="5" cy="25" r="4" />
-              <circle cx="28" cy="29" r="4" />
+              <circle cx="18" cy="7" r="3" />
+              <circle cx="7" cy="25" r="3" />
+              <circle cx="28" cy="27" r="3" />
             </g>
-            <circle cx="17" cy="20" r="4" fill="#6ce5bd" />
+            <circle cx="17" cy="20" r="3" fill="#ffdb82" />
           </svg>
           课程知识图谱
         </a>

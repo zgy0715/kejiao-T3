@@ -6,8 +6,10 @@ import json
 import os
 from pathlib import Path
 import re
+import time
 from tempfile import NamedTemporaryFile
 
+from ..contracts.cli import reject_constant, unique_object
 from .plan import digest, money
 
 
@@ -23,6 +25,14 @@ def save(path, data):
         json.dump(data, stream, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
         stream.flush()
         os.fsync(stream.fileno())
+    # A reader or indexer may briefly hold the destination open on Windows.
+    # Keep the fsynced temporary file and retry the same atomic replacement.
+    for delay in (0.05, 0.1, 0.2, 0.4, 0.8):
+        try:
+            os.replace(stream.name, path)
+            return
+        except PermissionError:
+            time.sleep(delay)
     os.replace(stream.name, path)
 
 
@@ -65,6 +75,32 @@ def records(root, job_id):
     return list(state["runs"].values()) + list(state["requests"].values()) + state["attempts"]
 
 
+def rejected_payload(directory, position, attempt, charge):
+    """Read the original model text under its original attempt identity."""
+    name = f"rejected-{position}.json"
+    if (charge.get("rejected_ref") != name or charge["state"] != "actual"
+            or attempt["error"] != "invalid_output" or attempt["response_ref"]
+            or not attempt["finished_at"] or attempt["cache_hit"]
+            or not attempt["provider_request_id"] or not attempt["usage"]["input_tokens"]):
+        raise ValueError("invalid rejected attempt")
+    rejection = load(directory / name)
+    if (rejection["request_id"] != attempt["request_id"] or rejection["invalid_reason"] != attempt["error"]
+            or charge.get("rejected_hash", digest(rejection)) != digest(rejection)):
+        raise ValueError("rejected response checksum or identity mismatch")
+    if "finish_reason" in rejection or "tool_calls" in rejection or "rejected_hash" in charge:
+        if rejection.get("finish_reason") != "stop" or rejection.get("tool_calls") is not False:
+            return rejection, None, None
+        finish = "stop"
+    else:
+        # Older checkpoints saved only text, error and request ID.
+        finish = "legacy_unrecorded"
+    try:
+        payload = json.loads(rejection["content"], parse_constant=reject_constant, object_pairs_hook=unique_object)
+    except (ValueError, TypeError, RecursionError):
+        payload = None
+    return rejection, payload, finish
+
+
 def replay(root, job_id):
     directory = folder(root, job_id)
     state = load(directory / "state.json")
@@ -77,13 +113,28 @@ def replay(root, job_id):
         if not accepted:
             continue
         position, attempt = attempts[accepted]
-        name = attempt["response_ref"]
-        if (name != f"a{position}.json" or attempt["request_id"] != key or req["request_id"] != key
-                or attempt["error"] or attempt["cache_hit"] or req["status"] != "complete"):
+        if (attempt["request_id"] != key or req["request_id"] != key
+                or attempt["cache_hit"] or req["status"] != "complete"):
             raise ValueError("invalid accepted attempt")
-        content = load(directory / name)
-        if digest(content) != state["accounting"][accepted]["response_hash"]:
-            raise ValueError("cached response checksum mismatch")
+        charge = state["accounting"][accepted]
+        receipt = req.get("revalidation")
+        if receipt is not None:
+            from ..contracts import validate_record
+
+            validate_record(req)
+            rejection, content, finish = rejected_payload(directory, position, attempt, charge)
+            if (content is None or finish != receipt["finish_reason"]
+                    or receipt["rejected_ref"] != charge["rejected_ref"]
+                    or digest(rejection) != receipt["rejected_hash"]
+                    or digest(content) != receipt["response_hash"]):
+                raise ValueError("revalidated response checksum mismatch")
+        else:
+            name = attempt["response_ref"]
+            if name != f"a{position}.json" or attempt["error"]:
+                raise ValueError("invalid accepted attempt")
+            content = load(directory / name)
+            if digest(content) != charge["response_hash"]:
+                raise ValueError("cached response checksum mismatch")
         results[key] = content
     return results
 
@@ -120,7 +171,8 @@ def checkpoint(directory, state, reason, budget, previous):
             unknown += value
         else:
             paid += value
-        if key not in seen and attempt["attempt_id"] == requests[key]["accepted_attempt_id"]:
+        if (key not in seen and not attempt["error"]
+                and attempt["attempt_id"] == requests[key]["accepted_attempt_id"]):
             first += 1
         seen.add(key)
     for key, run in runs.items():
@@ -150,6 +202,7 @@ def checkpoint(directory, state, reason, budget, previous):
     state["summary"] = dict(
         job_id=state["job_id"], status=status_name, reason="complete" if complete else reason,
         planned=len(requests), accepted=accepted, attempts=len(attempts), first_pass=first,
+        revalidated=sum(bool(r.get("revalidation")) for r in requests.values()),
         first_pass_ratio=first / len(seen) if seen else None,
         empty_results=sum(bool(c.get("empty")) for c in costs.values()),
         failures=failures, sources=sources, spent_cny=money(paid), uncertain_cny=money(unknown),

@@ -6,6 +6,7 @@ import { SVGRenderer } from 'echarts/renderers'
 import { ReactFlow, Background } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { chapterName, types, type Graph, type Edge } from './api'
+import { layoutNetwork } from './network-layout'
 
 use([GraphChart, SVGRenderer, LabelLayout])
 const colors = { ppt: '#4865c5', sub: '#138574', both: '#6152ab', candidate: '#cb632a' }
@@ -48,8 +49,72 @@ type AtlasProps = {
   inspect: (e: Edge) => void
   selected?: string
   notes?: Record<string, string>
+  branches?: boolean
+  network?: boolean
 }
-export function Atlas({ graph, center, pick, inspect, selected, notes }: AtlasProps) {
+export function Atlas(props: AtlasProps) {
+  const { graph, center, branches, network } = props
+  if (!network && graph.nodes.length && (branches || center || (graph.nodes.length <= 12 && graph.edges.length < graph.nodes.length / 2))) {
+    return <Branches {...props}/>
+  }
+  return <Network {...props}/>
+}
+
+function Branches({graph, center, pick, inspect, notes, selected, branches}:AtlasProps) {
+  const nodes = new Map(graph.nodes.map(n => [n.id,n]))
+  const remaining = new Set(graph.edges)
+  const connected = new Set(graph.edges.flatMap(e=>[e.key[0],e.key[2]]))
+  const free = graph.nodes.filter(n=>!connected.has(n.id))
+  const groups: {root: string; leaves: Map<string, Edge[]>}[] = []
+  while (remaining.size) {
+    const counts = new Map<string,number>()
+    for (const {key:[a,,b]} of remaining) {
+      counts.set(a, (counts.get(a) || 0)+1)
+      counts.set(b, (counts.get(b) || 0)+1)
+    }
+    const root = center && counts.has(center) ? center : [...counts].sort((a,b)=>b[1]-a[1])[0][0]
+    const edges = [...remaining].filter(e=>e.key[0]===root || e.key[2]===root)
+    const leaves = new Map<string, Edge[]>()
+    for (const edge of edges) {
+      remaining.delete(edge)
+      const neighbour = edge.key[0] === root ? edge.key[2] : edge.key[0]
+      const relations = leaves.get(neighbour) || []
+      relations.push(edge)
+      leaves.set(neighbour, relations)
+    }
+    groups.push({root,leaves})
+  }
+  const chip = (id:string) => {
+    const node = nodes.get(id)!
+    return <button key={id} className="conceptChip" aria-current={id===center || undefined}
+      onClick={()=>pick(id)} disabled={id===center}>
+      <i style={{background:sourceColor(Object.keys(node.roles))}}/>{node.name}
+    </button>
+  }
+  return <div className="relationFlow" key={center}>
+    {branches && !center && <small>关系分支 · {graph.edges.length} 条　点击关系查看依据</small>}
+    {!branches && !!groups.length && <small>{center ? '直接相连' : '知识联系'}　·　{graph.edges.length} 条</small>}
+    {groups.map(({root,leaves})=><div key={root} className="treeRow">
+      {chip(root)}
+      <div className="treeLeaves">{[...leaves].map(([neighbour, edges])=><div key={neighbour} className="treeLeaf">
+        <div className="relationLabels">{edges.map(e=>{
+          const [a,k,b] = e.key
+          const arrow = k==='contrasts' ? '↔' : a===root ? '→' : '←'
+          return <button key={e.id} className="relationLabel" aria-pressed={selected===e.id}
+            aria-label={nodes.get(a)!.name+' · '+types[k]+' · '+nodes.get(b)!.name+'，查看依据'}
+            style={{color:notes?.[e.id] ? colors.candidate : edgeColor(e)}} onClick={()=>inspect(e)}>
+            {notes?.[e.id] ? '待复核' : types[k]} {arrow}
+          </button>
+        })}</div>
+        {chip(neighbour)}
+      </div>)}</div>
+    </div>)}
+    {!!free.length && <><small>{center ? '当前范围没有直接联系' : '当前视图中未连线的知识点'}　·　{free.length}</small>
+      <div className="freeNodes">{free.map(n=>chip(n.id))}</div></>}
+  </div>
+}
+
+function Network({ graph, center, pick, inspect, selected, notes }: AtlasProps) {
   const ref = useRef<HTMLDivElement>(null)
   const actions = useRef({ pick, inspect })
   actions.current = { pick, inspect }
@@ -70,18 +135,23 @@ export function Atlas({ graph, center, pick, inspect, selected, notes }: AtlasPr
       const vertical = dense ? 32 : 60
       const halfWidth = Math.max(1, w / 2 - horizontal)
       const halfHeight = Math.max(1, h / 2 - vertical)
-      const xSpan = Math.max(1, ...nodes.map(n => Math.abs(n.x)))
-      const ySpan = Math.max(1, ...nodes.map(n => Math.abs(n.y)))
+      const layout = dense && !center ? layoutNetwork(nodes, links, halfWidth / halfHeight) : null
+      const points = nodes.map(n => layout?.positions.get(n.id) || n)
+      const xSpan = Math.max(1, ...points.map(p => Math.abs(p.x)))
+      const ySpan = Math.max(1, ...points.map(p => Math.abs(p.y)))
+      const scale = Math.min(halfWidth / xSpan, halfHeight / ySpan)
       const labelCount = Math.min(crowded ? 12 : 22, Math.max(4, Math.floor(w * h / 24000)))
+      const labelled = new Set(layout?.labelOrder.slice(0, labelCount) || nodes.slice(0, labelCount).map(n => n.id))
       const radius = Math.min(1, w / 460, h / 370)
       const size = Math.max(42, Math.round(66 * radius))
       const data = nodes.map((n, i) => {
         const main = n.id === center
-        const x = n.x * halfWidth / xSpan
-        const y = n.y * halfHeight / ySpan
+        const point = points[i]
+        const x = point.x * (layout ? scale : halfWidth / xSpan)
+        const y = point.y * (layout ? scale : halfHeight / ySpan)
         const color = sourceColor(Object.keys(n.roles))
         if (dense) {
-          const prominent = main || i < labelCount
+          const prominent = main || labelled.has(n.id)
           const size = main ? 25 : prominent ? 16 : crowded ? 7 : 10
           return {
             id: n.id, name: n.name, x, y, symbolSize: size,

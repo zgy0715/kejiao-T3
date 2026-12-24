@@ -2,10 +2,12 @@
 
 以下命令均从仓库的 `system` 目录执行。脚本使用自己的路径定位工程，无需激活虚拟环境。
 
+作者验收已有本机课程时，启动服务后打开[课程首页](http://127.0.0.1:5050/)，按[产品重修与作者验收](docs/PRODUCT_REDESIGN.md)确认的单项任务操作。合成演示使用[独立数据目录](docs/WEB.md#离线演示)。
+
 | 命令 | 用途 |
 |---|---|
 | `.\scripts\setup.ps1` | 按 uv.lock、package-lock.json 安装依赖，初始化目录并执行完整检查 |
-| `.\.venv\Scripts\python.exe -m kg_pipeline web-demo` | 在本机发布合成查找课，见[学习与研究入口](docs/WEB.md) |
+| `.\.venv\Scripts\python.exe -m kg_pipeline web-demo` | 在独立数据目录发布合成查找课，见[离线演示](docs/WEB.md#离线演示) |
 | `.\.venv\Scripts\python.exe -m kg_pipeline publish 研究结果目录` | 校验来源、研究包和学习卡后切换试跑版本，可附加 --review 与 --media |
 | `.\.venv\Scripts\python.exe -m kg_pipeline releases` | 只读列出当前发布 |
 | `.\scripts\start.ps1` | 在本机启动 Flask，提供已构建页面与接口 |
@@ -54,7 +56,6 @@ npm --prefix webapp ci --ignore-scripts
 .venv/bin/python -m pytest -q
 npm --prefix webapp run build
 .venv/bin/python -m kg_pipeline doctor
-.venv/bin/python -m kg_pipeline web-demo
 .venv/bin/python app.py
 ```
 

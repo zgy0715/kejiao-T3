@@ -23,11 +23,15 @@ def metadata(bundle, data=None):
             index = load(path)
             if not isinstance(index, dict):
                 raise ValueError("invalid trial notes")
-            if index["release_id"] == release["release_id"]:
+            if "releases" in index:
+                if not isinstance(index["releases"], dict):
+                    raise ValueError("invalid trial notes")
+                notes = index["releases"].get(release["release_id"], {})
+            elif index["release_id"] == release["release_id"]:
                 notes = index["notes"]
-                if (not isinstance(notes, dict) or not notes.keys() <= {e["id"] for e in report["edges"]}
-                        or not all(isinstance(v, str) and v.strip() for v in notes.values())):
-                    raise ValueError("invalid trial annotations")
+            if (not isinstance(notes, dict) or not notes.keys() <= {e["id"] for e in report["edges"]}
+                    or not all(isinstance(v, str) and v.strip() for v in notes.values())):
+                raise ValueError("invalid trial annotations")
     chunks = {r["chunk_id"] for r in bundle["records"] if r["record_type"] == "Chunk"}
     return dict(release, views=views, chapters=snap["chapter_ids"], redirects=report["redirects"],
                 chunk_count=len(chunks), trial_notes=notes)
@@ -86,6 +90,9 @@ def graph_data(bundle, view):
         if not sources:
             continue
         names = list(dict.fromkeys(name for s in sources for name in node["names"][s]))
+        preferred = bundle["report"].get("canonical_names", {}).get(node["id"])
+        if preferred:
+            names = list(dict.fromkeys([preferred, *names]))
         nodes.append(
             dict(
                 node,
@@ -121,7 +128,7 @@ def card(bundle, cid, view):
     return dict(blocks=result, missing_fields=["example"] if result else ["explanation"])
 
 
-def portal(data, answer, validate, similarity):
+def portal(data, answer, validate, similarity, questions=None):
     api = Blueprint("portal", __name__, url_prefix="/api")
     root = data / "releases"
 
@@ -367,10 +374,19 @@ def portal(data, answer, validate, similarity):
         from .question import ask
 
         body = request.get_json(silent=True)
-        if not isinstance(body, dict):
+        if not isinstance(body, dict) or ("online" in body and type(body["online"]) is not bool):
             abort(400)
         bundle, info = select(root, body)
         nodes, edges = graph_data(bundle, info["view"])
+        if body.get("online") and questions and questions.policy(info)["available"]:
+            generate, verify, jobs = questions.callbacks(info, bundle["release"]["scope_id"])
+            result = ask(bundle, info, nodes, body, generate, verify, similarity)
+            return dict(result, jobs=jobs)
         return ask(bundle, info, nodes, body, answer, validate, similarity)
+
+    @api.get("/question/policy")
+    def question_policy():
+        _, info = select(root, request.args)
+        return questions.policy(info) if questions else dict(available=False)
 
     return api

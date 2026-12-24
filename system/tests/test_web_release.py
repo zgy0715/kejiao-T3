@@ -48,8 +48,50 @@ def test_trial_notes_are_scoped_to_a_release_and_known_edges(client, tmp_path):
     assert client.get("/api/graph").json == graph
     path.write_text(json.dumps({"release_id": "other", "notes": {edge: "核对方向"}}), "utf8")
     assert client.get("/api/meta").json["courses"][0]["trial_notes"] == {}
+    path.write_text(json.dumps({"releases": {rid: {edge: "核对方向"}, "older": {edge: "历史记录"}}}), "utf8")
+    assert client.get("/api/meta").json["courses"][0]["trial_notes"] == {edge: "核对方向"}
+    assert client.get("/api/graph").json == graph
     path.write_text(json.dumps({"release_id": rid, "notes": {"missing": "stale"}}), "utf8")
     assert client.get("/api/meta").status_code == 409
+
+
+def test_online_question_is_opt_in_budgeted_and_verifies_each_fact(client, tmp_path):
+    from kg_pipeline.llm import Config
+    from kg_pipeline.portal.model_question import QuestionService
+
+    (meta,) = client.get("/api/meta").json["courses"]
+    node = next(n for n in client.get("/api/graph").json["nodes"] if n["explained"])
+    sent = []
+    def sender(body, timeout):
+        payload = json.loads(body["messages"][1]["content"])
+        sent.append(payload)
+        response = (dict(supported=[True]) if "facts" in payload
+                    else dict(facts=[dict(text="原文所述概念", evidence_ids=[payload["citations"][0]["evidence_id"]])],
+                              partial=False))
+        return dict(usage=dict(prompt_tokens=50, completion_tokens=20),
+                    choices=[dict(finish_reason="stop", message=dict(content=json.dumps(response)))])
+    cfg = Config(account="question-test", provider="fixture", model="fixture",
+                 input_token_cap=30000, max_tokens=300, retries=0,
+                 input_cny_per_million="1", output_cny_per_million="1", budget_cny="1")
+    service = QuestionService(cfg, tmp_path, sender, {meta["release_id"]})
+    online = create_app(Settings(tmp_path), questions=service).test_client()
+    body=dict(release_id=meta["release_id"], concept_id=node["id"], question="解释一下")
+    assert online.get("/api/question/policy",query_string={"release_id":meta["release_id"]}).json["available"]
+    assert online.post("/api/question",json=body).json["status"] == "unavailable"
+    assert not sent
+    answer = online.post("/api/question",json=dict(body,online=True)).json
+    assert answer["status"] == "answered" and len(answer["jobs"]) == 2
+    assert len(sent)==2 and sent[1]["facts"]
+    assert len(list((tmp_path/"runs"/cfg.account).glob("*/state.json")))==2
+    for job in answer["jobs"]:
+        assert job.startswith(cfg.account+".")
+    # The same exact approved question reads its ready receipts without a second charge.
+    assert online.post("/api/question",json=dict(body,online=True)).json["answer_text"] == answer["answer_text"]
+    assert len(sent)==2
+    blocked = create_app(Settings(tmp_path), questions=QuestionService(cfg,tmp_path,sender,set())).test_client()
+    assert not blocked.get("/api/question/policy",query_string={"release_id":meta["release_id"]}).json["available"]
+    assert blocked.post("/api/question",json=dict(body,online=True)).json["status"] == "unavailable"
+    assert len(sent)==2
 
 
 def test_views_pin_release_and_only_show_matching_explanations(client):

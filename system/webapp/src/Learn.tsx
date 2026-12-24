@@ -38,12 +38,14 @@ function Comparison({
   s,
   pick,
   inspect,
+  network,
 }: {
   meta: Meta
   view: View
   s: Selection
   pick: (id: string) => void
   inspect: (e: Edge) => void
+  network: boolean
 }) {
   const p = { ...pin(meta, view), chapter: s.chapter, relation_type: s.kind, source_state: s.state }
   const { data, error } = useData<Graph>(url('/api/graph', { ...p, concept_id: s.id, neighbours: s.expanded ? '10000' : '8' }))
@@ -56,7 +58,8 @@ function Comparison({
           {meta.coverage[view] === 'complete' ? '当前筛选未检出' : '资料不完整，无法判断'}
         </p>
       ) : (
-        data ? <Atlas graph={data} center={s.id} pick={pick} inspect={inspect} notes={meta.trial_notes} /> : error || '加载中…'
+        data ? <Atlas graph={data} center={s.id} pick={pick} inspect={inspect} notes={meta.trial_notes}
+          branches={!network} network={network} /> : error || '加载中…'
       )}
     </div>
   )
@@ -104,6 +107,7 @@ export function Learn({ meta, all }: { meta: Meta; all: Graph }) {
   const [s, set] = useState(initial)
   const [q, search] = useState('')
   const [directory, show] = useState(false)
+  const [network, setNetwork] = useState(false)
   const [mobile, open] = useState(false)
   const [notes, write] = useState(() => loadNotes(meta))
   const [notice, status] = useState('')
@@ -330,11 +334,12 @@ export function Learn({ meta, all }: { meta: Meta; all: Graph }) {
         ) : s.compare ? (
           <div className="comparison">
             {(['ppt', 'sub'] as View[]).map((v) => (
-              <Comparison key={v} meta={meta} view={v} s={s} pick={pick} inspect={inspect} />
+              <Comparison key={v} meta={meta} view={v} s={s} pick={pick} inspect={inspect} network={network} />
             ))}
           </div>
         ) : g ? (
-          <Atlas graph={g} center={s.id} pick={pick} inspect={inspect} selected={s.edge?.id} notes={meta.trial_notes} />
+          <Atlas graph={g} center={s.id} pick={pick} inspect={inspect} selected={s.edge?.id}
+            notes={meta.trial_notes} branches={!network} network={network} />
         ) : (
           <p>加载课程图谱…</p>
         )}
@@ -349,7 +354,9 @@ export function Learn({ meta, all }: { meta: Meta; all: Graph }) {
           <span>双来源</span>
           {!!meta.comparison_ids.length && <span>字幕独有候选</span>}
           {g?.edges.some(e => meta.trial_notes[e.id]) && <span>待复核</span>}
-          <small>箭头表示方向</small>
+          <button className="layoutToggle" aria-pressed={network} onClick={()=>setNetwork(!network)}>
+            {network ? '切换分支图' : '切换网络图'}
+          </button>
         </div>
       </section>
       <aside className="panel" ref={panel}>

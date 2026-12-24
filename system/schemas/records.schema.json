@@ -1938,6 +1938,17 @@
             }
           ],
           "title": "Accepted Attempt Id"
+        },
+        "revalidation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Revalidation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -1956,6 +1967,61 @@
         "accepted_attempt_id"
       ],
       "title": "Request",
+      "type": "object"
+    },
+    "Revalidation": {
+      "additionalProperties": false,
+      "properties": {
+        "policy": {
+          "const": "graph-5-candidate-2",
+          "title": "Policy",
+          "type": "string"
+        },
+        "reviewed_at": {
+          "format": "date-time",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|[+-]\\d\\d:\\d\\d)$",
+          "title": "Reviewed At",
+          "type": "string"
+        },
+        "rejected_ref": {
+          "pattern": "\\S",
+          "title": "Rejected Ref",
+          "type": "string"
+        },
+        "rejected_hash": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Rejected Hash",
+          "type": "string"
+        },
+        "response_hash": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Response Hash",
+          "type": "string"
+        },
+        "finish_reason": {
+          "enum": [
+            "stop",
+            "legacy_unrecorded"
+          ],
+          "title": "Finish Reason",
+          "type": "string"
+        },
+        "candidate_rejections": {
+          "exclusiveMinimum": 0,
+          "title": "Candidate Rejections",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "policy",
+        "reviewed_at",
+        "rejected_ref",
+        "rejected_hash",
+        "response_hash",
+        "finish_reason",
+        "candidate_rejections"
+      ],
+      "title": "Revalidation",
       "type": "object"
     },
     "Review": {

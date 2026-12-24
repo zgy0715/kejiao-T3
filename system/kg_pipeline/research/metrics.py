@@ -103,6 +103,8 @@ def usage(src):
     stats = defaultdict(Counter)
     for req in requests.values():
         stats[req["stage"]]["requests"] += 1
+        if req.get("revalidation"):
+            stats[req["stage"]]["revalidated"] += 1
     for a in src.rows["Attempt"]:
         stage = stats[requests[a["request_id"]]["stage"]]
         stage["attempts"] += 1

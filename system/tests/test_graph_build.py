@@ -68,6 +68,188 @@ def test_direction_review_changes_only_relation_instructions():
             base, "ppt", stage, objects, "v1", relation_prompt="direction-2").job_id
 
 
+def test_revised_numbered_prompt_uses_same_materials_and_explicit_application_object():
+    from kg_pipeline.graph.judgments import judgments
+
+    bundle = trial("甲应用于乙。", "乙是丙的子类。")
+    prior = extraction_plan(bundle, CONFIG.model_copy(update={"prompt_version": "graph-3"}))
+    revised = extraction_plan(bundle, CONFIG.model_copy(update={"prompt_version": "graph-4"}))
+    assert revised.job_id != prior.job_id
+    assert revised.config.prompt_version == "graph-4"
+    for old, new in zip(prior.tasks, revised.tasks, strict=True):
+        assert new.body["messages"][1] == old.body["messages"][1]
+        assert new.body["messages"][0] != old.body["messages"][0]
+        assert "应用对象" in new.body["messages"][0]["content"]
+        assert "丙 contains 乙" in new.body["messages"][0]["content"]
+    proof = "evidence:ds:1"
+    obj = {"pair": {"target": {"head": ["甲"], "type": "applied_in", "tail": ["乙"], "condition": ""},
+                    "evidence": {proof: "甲应用于乙。"}}}
+    plan = judgments(revised, "ppt", "relation", obj, "new", relation_prompt="direction-3")
+    assert "操作的对象" in plan.tasks[0].body["messages"][0]["content"]
+    assert list(json.loads(plan.tasks[0].body["messages"][1]["content"])["evidence"]) == ["E1"]
+    assert plan.tasks[0].validate({"verdict":"support","evidence_ids":["E1"],"reason":"原文支持"})["evidence_ids"] == [proof]
+
+
+def test_named_endpoints_keep_grounded_candidates_and_record_invalid_ones(tmp_path):
+    from kg_pipeline.graph import build
+    from kg_pipeline.graph.pilot import summarize
+    from kg_pipeline.llm.engine import ProviderError
+
+    bundle = trial("甲用于乙。", "甲用于乙。")
+    cfg = CONFIG.model_copy(update={"prompt_version": "graph-5"})
+    plan = extraction_plan(bundle, cfg)
+    assert plan.config.prompt_version == "graph-5"
+    response = dict(items=[
+        dict(name="甲", role="explained", first=1, last=1,
+             details=[dict(kind="step", first=8, last=8)]),
+        dict(name="缺", role="explained", first=1, last=1),
+        dict(name="乙", role="reference", first=1, last=1)
+    ], relations=[
+        dict(head="甲", tail="乙", type="applied_in", condition="", basis="原句", first=1, last=1),
+        dict(head="缺", tail="乙", type="contains", condition="", basis="无依据", first=1, last=1),
+        dict(head="甲", tail="乙", type="contrasts", condition="", basis="无依据", first=7, last=7)
+    ])
+    parsed = plan.tasks[0].validate(response)
+    assert [i.name for i in parsed.items] == ["甲", "乙"]
+    assert len(parsed.relations) == 1 and parsed.relations[0].tail == 1
+    assert {r["reason"] for r in parsed.candidate_rejections} == {
+        "invalid_sentence_range", "unsupported_name", "invalid_endpoint"
+    }
+    with pytest.raises(ProviderError, match="no_grounded_items"):
+        plan.tasks[0].validate(dict(items=[response["items"][1]], relations=[]))
+
+    def sender(body, timeout):
+        message = body["messages"][1]["content"]
+        return judge(message) if message.startswith("{") else reply(response)
+    result = build(bundle, cfg, vocabulary("甲","乙"), tmp_path, sender, relation_prompt="direction-3")
+    assert result["status"] == "complete"
+    for graph in result["graphs"].values():
+        assert len(graph["audit"]["candidate_rejections"]) == 12
+        assert graph["counts"]["E"] == 1
+    summary = summarize(tmp_path/"runs", plan, bundle)
+    assert summary["accepted"] == 6 and summary["rejection_count"] == 24
+    assert all(row["rejection_count"] == 4 for row in summary["rows"])
+
+
+def test_named_extraction_isolates_schema_errors_at_candidate_level(tmp_path):
+    from kg_pipeline.llm.engine import ProviderError
+
+    plan = extraction_plan(trial("甲用于乙。丙。", "甲用于乙。丙。"),
+                           CONFIG.model_copy(update={"prompt_version": "graph-5"}))
+    good = dict(name="甲", role="explained", first=1, last=1)
+    other = dict(name="乙", role="reference", first=1, last=1)
+    bad = dict(name="丙", role="definition", first=2, last=2)
+    relation = dict(head="甲", tail="乙", type="applied_in", first=1, last=1, basis="用途")
+    payload = dict(items=[good | {"details": [dict(kind="definition", first=1, last=1),
+                                               dict(kind="property", first=1, last=1)]},
+                          bad, other, "malformed"],
+                   relations=[relation | {"type": "related_to"}, relation,
+                              relation | {"tail": "丙"}, relation | {"first": "1"}])
+    result = plan.tasks[0].validate(payload)
+    assert [item.name for item in result.items] == ["甲", "乙"]
+    assert [detail.kind for detail in result.items[0].details] == ["property"]
+    assert [(edge.head, edge.type, edge.tail) for edge in result.relations] == [(0, "applied_in", 1)]
+    assert {(r["kind"], r["index"], r["reason"]) for r in result.candidate_rejections} == {
+        ("detail", 0, "invalid_detail_schema"), ("item", 1, "invalid_item_schema"),
+        ("item", 3, "invalid_item_schema"), ("relation", 0, "invalid_relation_schema"),
+        ("relation", 2, "invalid_endpoint"), ("relation", 3, "invalid_relation_schema")}
+    assert result.candidate_rejections[0]["detail_index"] == 0
+    assert result.candidate_rejections[1]["candidate"] == bad
+    executed = execute(plan, tmp_path, lambda *_: reply(payload))
+    assert executed["accepted"] == 6 and executed["attempts"] == 6
+    with pytest.raises(ProviderError, match="no_grounded_items"):
+        plan.tasks[0].validate(dict(items=[bad], relations=[]))
+    with pytest.raises(ValueError):
+        plan.tasks[0].validate(dict(items={}, relations=[]))
+
+
+def test_graph5_offline_revalidation_preserves_original_attempt_and_budget(tmp_path):
+    from dataclasses import replace
+
+    from kg_pipeline.contracts import validate_bundle
+    from kg_pipeline.graph import build
+    from kg_pipeline.graph.revalidation import revalidate
+    from kg_pipeline.llm.storage import folder, load, save
+
+    cfg = CONFIG.model_copy(update={"prompt_version": "graph-5", "retries": 0})
+    bundle = trial("甲用于乙。", "甲用于乙。")
+    plan = extraction_plan(bundle, cfg)
+    root = tmp_path / "runs"
+    payload = dict(items=[dict(name="甲", role="explained", first=1, last=1),
+                          dict(name="乙", role="reference", first=1, last=1)],
+                   relations=[dict(head="甲", tail="乙", type="related_to", first=1, last=1, basis="用途")])
+
+    def strict_old_validator(data):
+        raise ValueError("legacy candidate enum error")
+
+    old = replace(plan, tasks=tuple(replace(t, validate=strict_old_validator) for t in plan.tasks))
+    count = 0
+
+    def sender(*_):
+        nonlocal count
+        count += 1
+        response = reply(payload) | {"id": f"provider-{count}"}
+        if count == 2:
+            response["choices"][0]["finish_reason"] = "length"
+        return response
+
+    execute(old, root, sender, limit=3)
+    directory = folder(root, plan.job_id)
+    state_path = directory / "state.json"
+    previous = load(state_path)
+    # Reproduce the pre-fix rejection format without inventing finish metadata.
+    legacy = directory / "rejected-3.json"
+    save(legacy, {k: v for k, v in load(legacy).items() if k not in {"finish_reason", "tool_calls"}})
+    previous["accounting"][previous["attempts"][2]["attempt_id"]].pop("rejected_hash")
+    save(state_path, previous)
+    request_id = previous["attempts"][0]["request_id"]
+    legacy_id = previous["attempts"][2]["request_id"]
+    preview = revalidate(plan, root, apply=False)
+    assert preview["recoverable"] == 2
+    assert load(state_path) == previous
+    result = revalidate(plan, root, apply=True)
+    state = load(state_path)
+    assert result["recoverable"] == 2 and state["summary"]["accepted"] == 2
+    assert state["attempts"] == previous["attempts"]
+    assert state["accounting"] == previous["accounting"]
+    assert state["summary"]["first_pass"] == 0
+    assert state["summary"]["spent_cny"] == previous["summary"]["spent_cny"]
+    assert state["requests"][request_id]["accepted_attempt_id"] == previous["attempts"][0]["attempt_id"]
+    assert state["requests"][request_id]["revalidation"]["finish_reason"] == "stop"
+    assert state["requests"][legacy_id]["revalidation"]["finish_reason"] == "legacy_unrecorded"
+    assert replay(root, plan.job_id) == {request_id: payload, legacy_id: payload}
+    validate_bundle(records(root, plan.job_id))
+    assert revalidate(plan, root, apply=True)["recoverable"] == 0
+    assert load(state_path) == state
+    sent = []
+
+    def resume(*_):
+        sent.append(1)
+        return reply(payload) | {"id": f"new-{len(sent)}"}
+
+    done = execute(plan, root, resume)
+    assert done["accepted"] == 5 and done["attempts"] == 6 and len(sent) == 3
+    done = execute(plan, root, resume, request_id=previous["attempts"][1]["request_id"])
+    assert done["accepted"] == 6 and done["attempts"] == 7
+
+    def semantic_only(body, timeout):
+        message = body["messages"][1]["content"]
+        assert message.startswith("{")
+        return judge(message)
+
+    graphs = build(bundle, cfg, vocabulary("甲", "乙"), tmp_path, semantic_only)["graphs"]
+    assert all(g["counts"]["K"] == 1 and g["counts"]["E"] == 0 for g in graphs.values())
+    assert sum(bool(r.get("revalidation")) for g in graphs.values() for r in g["records"]) == 2
+    from kg_pipeline.research import analyze
+
+    statistics = analyze(*graphs.values())["statistics"]
+    assert sum(statistics[s]["usage"]["extraction"].get("revalidated", 0) for s in ("ppt", "sub")) == 2
+    rejected = directory / "rejected-1.json"
+    save(rejected, load(rejected) | {"content": json.dumps(dict(items=[], relations=[]))})
+    with pytest.raises(ValueError, match="checksum"):
+        replay(root, plan.job_id)
+
+
 def test_numbered_extraction_binds_sentences_to_original_spans(tmp_path):
     from kg_pipeline.graph import build, Lexicon
 
@@ -138,6 +320,28 @@ def test_pilot_page_only_shows_registered_trial_and_detects_corruption(tmp_path)
     assert client.get("/api/pilots").status_code == 409
 
 
+def test_pilot_index_discloses_distinct_scopes_and_partial_runs(tmp_path):
+    from app import create_app
+    from kg_pipeline.config import Settings
+    from kg_pipeline.graph.pilot import register_index
+
+    first = trial()
+    second = trial("不同课件甲", "不同字幕乙")
+    scope = next(r for r in second if r["record_type"] == "Scope")
+    scope["scope_id"] = "scope:ds:other"
+    a = extraction_plan(first, CONFIG)
+    b = extraction_plan(second, CONFIG)
+    send = lambda body, timeout: reply(dict(items=[], relations=[]))
+    execute(a, tmp_path/"runs", send)
+    execute(b, tmp_path/"runs", send, limit=1)
+    register_index(tmp_path, [(tmp_path/"runs", a, first, None),
+                              (tmp_path/"runs", b, second, None)])
+    rows = create_app(Settings(tmp_path)).test_client().get("/api/pilots").json["runs"]
+    assert len(rows) == 2 and rows[0]["scope_id"] != rows[1]["scope_id"]
+    assert rows[0]["status"] == "complete" and rows[1]["status"] == "incomplete"
+    assert rows[1]["accepted"] == 1 and rows[1]["planned"] == 6
+
+
 def test_graph_extraction_retries_cross_source_quote_and_dangling_endpoint(tmp_path):
     plan = extraction_plan(trial(), CONFIG)
     bad = [dict(items=[item("乙", "字幕乙")], relations=[]),
@@ -198,6 +402,74 @@ def test_three_routes_require_confirmation_and_conflicting_clusters_stay_separat
         freeze("ds", mentions, pairs, {})
     with pytest.raises(ValueError, match="vector"):
         candidates(mentions + [("mention:ds:z", "新词", "evidence:ds:z")], lexicon)
+
+
+def test_course_mapping_unifies_confirmed_aliases_before_independent_source_votes(tmp_path):
+    from kg_pipeline.graph import build
+    from kg_pipeline.graph.cli import verify_graph
+    from kg_pipeline.research import analyze
+
+    cfg = CONFIG.model_copy(update={"prompt_version": "graph-4"})
+    lexicon = vocabulary("甲法", "乙法", "壹表", aliases={"甲法": ["乙法"]})
+    bundle = trial("甲法用于壹表。", "乙法用于壹表。")
+    sent = []
+
+    def sender(body, timeout):
+        message = body["messages"][1]["content"]
+        if message.startswith("{"):
+            obj = json.loads(message)
+            sent.append(obj)
+            return judge(message, "same" if "pair" in obj["target"] else "support")
+        term = "甲法" if "甲法" in message else "乙法"
+        return reply(dict(items=[
+            dict(name=term, role="explained", first=1, last=1, details=[]),
+            dict(name="壹表", role="reference", first=1, last=1, details=[])],
+            relations=[dict(head=0, tail=1, type="applied_in", condition="", basis="用途", first=1, last=1)]))
+
+    result = build(bundle, cfg, lexicon, tmp_path, sender, relation_prompt="direction-3")
+    assert result["status"] == "complete"
+    graphs = result["graphs"]
+    assert len([obj for obj in sent if "pair" in obj["target"]]) == 3
+    for obj in sent:
+        if "pair" not in obj["target"]:
+            assert not ("甲法" in str(obj) and "乙法" in str(obj))
+    for source, graph in graphs.items():
+        verify_graph(graph)
+        assert graph["counts"] == dict(K=1, R=1, V=2, E=1, with_reference=1)
+        assert len({r["run_id"] for r in graph["records"] if r["record_type"] == "Run"}) == 3
+    report = analyze(*graphs.values())
+    assert len(report["nodes"]) == 2 and len(report["edges"]) == 1
+    assert set(report["edges"][0]["sources"][i]["source"] for i in (0,1)) == {"ppt", "sub"}
+    assert report["statistics"]["course_mapping"]["requests"] == 3
+    assert "甲法" in report["canonical_names"].values()
+    assert build(bundle, cfg, lexicon, tmp_path, relation_prompt="direction-3")["graphs"] == graphs
+
+
+def test_explicit_subclass_phrase_corrects_candidate_direction_before_votes(tmp_path):
+    from kg_pipeline.graph import build
+    from kg_pipeline.research import analyze
+
+    bundle = trial("甲是乙的特殊情况。", "甲是乙的特殊情况。")
+    cfg = CONFIG.model_copy(update={"prompt_version": "graph-4"})
+
+    def sender(body, timeout):
+        message = body["messages"][1]["content"]
+        if message.startswith("{"):
+            obj = json.loads(message)
+            assert obj["target"]["head"] == ["乙"] and obj["target"]["tail"] == ["甲"]
+            return judge(message)
+        return reply(dict(items=[
+            dict(name=n, role="reference", first=1, last=1, details=[]) for n in ("甲","乙")],
+            relations=[dict(head=0, tail=1, type="contains", first=1, last=1, condition="", basis="分类")]))
+
+    graph = build(bundle, cfg, vocabulary("甲", "乙"), tmp_path, sender,
+                  relation_prompt="direction-3")["graphs"]["ppt"]
+    (relation,) = [r for r in graph["records"] if r["record_type"] == "Relation"]
+    names = {r["concept_id"]: r["canonical_name"] for r in graph["records"] if r["record_type"] == "Concept"}
+    assert names[relation["head_id"]] == "乙" and names[relation["tail_id"]] == "甲"
+    assert all(row["raw_endpoints"] == [row["tail"], row["head"]] for row in graph["audit"]["edges"])
+
+
 def vocabulary(*names, aliases=None):
     from kg_pipeline.graph.names import Lexicon
     return Lexicon(model="synthetic", revision="r1", tokenizer="whole", aliases=aliases or {},

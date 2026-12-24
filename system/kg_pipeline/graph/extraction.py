@@ -4,9 +4,9 @@ from dataclasses import replace
 from functools import partial
 from hashlib import sha256
 import re
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import NonNegativeInt
+from pydantic import Field, NonNegativeInt, ValidationError
 
 from ..contracts.base import Model, Text
 from ..contracts.graph import RelationType
@@ -132,6 +132,39 @@ class Extraction(Model):
     relations: list[Edge]
 
 
+class NumberRange(Model):
+    first: int
+    last: int
+
+
+class NumberDetail(NumberRange):
+    kind: Literal["step", "property"]
+
+
+class NumberItem(NumberRange):
+    name: Text
+    implicit: bool = False
+    role: Literal["explained", "reference", "mention"]
+    details: list[Any] = Field(default_factory=list)
+
+
+class NamedEdge(NumberRange):
+    head: Text
+    tail: Text
+    type: RelationType
+    condition: str = ""
+    basis: Text
+
+
+class NamedExtraction(Model):
+    items: list[Any]
+    relations: list[Any]
+
+
+class ReviewedExtraction(Extraction):
+    candidate_rejections: list[dict] = Field(default_factory=list)
+
+
 def locate(chunk, offsets, citation):
     text, quote = chunk["text"], citation.quote
     start = citation.start
@@ -173,15 +206,128 @@ def check(chunk, offsets, data, *, indexed=False):
     return result
 
 
+def check_named(chunk, offsets, data):
+    """Validate the envelope, then adopt only independently located candidates."""
+    proposed = NamedExtraction.model_validate(data)
+    text = chunk["text"]
+    points = boundaries(text)
+    accepted = ReviewedExtraction(items=[], relations=[])
+    names = {}
+
+    def citation(row):
+        if not 1 <= row.first <= row.last < len(points):
+            raise ProviderError("invalid_sentence_range")
+        start = points[row.first-1]
+        location = dict(start=start, quote=text[start:points[row.last]])
+        try:
+            locate(chunk, offsets, Citation.model_validate(location))
+        except ValueError:
+            raise ProviderError("unlocated_quote") from None
+        return location
+
+    def reject(kind, position, row, reason, **context):
+        accepted.candidate_rejections.append(dict(kind=kind, index=position,
+            candidate=row, reason=reason, **context))
+
+    for position, raw in enumerate(proposed.items):
+        try:
+            row = NumberItem.model_validate(raw)
+            location = citation(row)
+            if row.name not in location["quote"]:
+                raise ProviderError("unsupported_name")
+        except ValidationError as exc:
+            reject("item", position, raw, "invalid_item_schema",
+                   issues=[dict(path=list(e["loc"]), type=e["type"]) for e in exc.errors()])
+            continue
+        except ProviderError as exc:
+            reject("item", position, raw, exc.code)
+            continue
+        details = []
+        for detail_index, raw_detail in enumerate(row.details):
+            try:
+                detail = NumberDetail.model_validate(raw_detail)
+                details.append(Detail(kind=detail.kind, **citation(detail)))
+            except ValidationError as exc:
+                reject("detail", position, raw_detail, "invalid_detail_schema", detail_index=detail_index,
+                       issues=[dict(path=list(e["loc"]), type=e["type"]) for e in exc.errors()])
+            except ProviderError as exc:
+                reject("detail", position, raw_detail, exc.code, detail_index=detail_index)
+        names.setdefault(row.name, len(accepted.items))
+        accepted.items.append(Item(name=row.name, implicit=row.implicit, role=row.role,
+                                   details=details, **location))
+
+    for position, raw in enumerate(proposed.relations):
+        try:
+            row = NamedEdge.model_validate(raw)
+            if row.head == row.tail or row.head not in names or row.tail not in names:
+                raise ProviderError("invalid_endpoint")
+            accepted.relations.append(Edge(head=names[row.head], tail=names[row.tail], type=row.type,
+                condition=row.condition, basis=row.basis, **citation(row)))
+        except ValidationError as exc:
+            reject("relation", position, raw, "invalid_relation_schema",
+                   issues=[dict(path=list(e["loc"]), type=e["type"]) for e in exc.errors()])
+        except ProviderError as exc:
+            reject("relation", position, raw, exc.code)
+    if (proposed.items or proposed.relations) and not accepted.items:
+        raise ProviderError("no_grounded_items")
+    return accepted
+
+
+CONTEXT_PROMPT = NUMBERED_PROMPT + """
+
+逐句检查可复用、能独立讲授的课程概念以及明确联系。优先保留教材完整术语（例如“二叉排序树”），
+同义名称可分别保留为提及，关系不连接同义项。英文变量、数值和一次操作的结果只留在上下文或 details 中。
+证据选择：标题、术语与实际说明分处相邻句子时，选能独立说明该知识的最短连续区间。
+不要只引用标题、孤立术语或没有先行指代对象的半句话。关系证据须覆盖两端；若后句用“它”等指代，
+向前包含明确指代的句子。对条件，只填写对应引文支持的适用限制，没有明确限制时填空。
+关系判定按以下规则覆盖前面的简述：
+- contains 从大类/主题/整体指向子类/子主题/组成。若“乙是丙的子类”，候选应为丙 contains 乙。
+  属性、复杂度、数值范围、约束、操作步骤、别名不属于包含关系。
+- applied_in 从方法/概念指向它明确的应用对象或场景。明确在某种可复用数据结构中实现查找，
+  或用一个算法确定另一个算法的步骤，都可能支持应用关系。单个关键字变量、查找结果、输入数值、单纯共现不支持。
+- prerequisite 须明确学习后一概念需要先掌握前一概念，运行条件不等于先修。
+- contrasts 须在同一维度说明两端的差别或共同点，不能从常识补充另一端。
+每一条候选都分别检查两端名称、关系类型、箭头方向、条件和编号范围。保留真正有引用依据的知识与关系，
+没有支持的边允许为空，同时继续抽取独立讲解（定义、可复用的完整方法或原理）。
+"""
+
+NAMED_PROMPT = """输入是一段带 [编号] 的课程原文。只输出 JSON 对象，必须包含 items 与 relations 两个数组。
+认真阅读整段内容，选择可复用的学科概念。每个名称必须是原文连续子串，不能纠正识别错字、
+不能补入原文没有的名称。代码变量、数字、单次操作结果、泛称及口头语不作为知识点。
+用 first、last 表示引文起止编号，均为整数、从 1 开始、闭区间。名称必须出现在引文区间。
+若标题、定义或指代跨相邻句，引用能明确对象和解释的最短连续编号范围。
+role 取 explained（解释定义、方法或原理）、reference（关系端点）、mention（其余明确提及）。
+details 可省略或使用空数组；有确切步骤/性质时用 kind=step 或 property 和 first、last。
+relations 的 head、tail 直接写 items 中已经输出的两个不同 name 字符串，禁止使用数字下标。
+只列原文明确支持的关系，依据必须能同时确定两端、类型、方向。condition 为原文说明的适用条件，
+没有则省略或写空字符串。basis 用简短文字说明原句依据。无可靠候选返回空数组。
+类型规则：
+contains 是大类/主题/整体指向子类/子主题/实际组成。原文说甲是乙的特例，方向为乙到甲。
+属性、数值、步骤、别名不属于包含。
+applied_in 是方法或概念指向明确的应用对象或场景。实际使用算法处理数据结构可以成立，
+单个操作数、变量、输入值、一次查找结果及属性不能证明应用。
+prerequisite 是必须先掌握的概念到后学概念，运行条件不表示先修。
+contrasts 需在同一方面明确比较两端。普通共现不足以支持任何关系。
+格式示例（仅示例，输出时使用当前正文）：
+{"items":[{"name":"甲法","role":"explained","first":1,"last":2},{"name":"乙表","role":"reference","first":2,"last":2}],
+"relations":[{"head":"甲法","tail":"乙表","type":"applied_in","first":2,"last":2,"basis":"原句说明用甲法处理乙表"}]}
+最后检查每个 name 确实出现在所选引文里，每个 head 和 tail 确实出现在 items 里，编号均真实存在。
+"""
+
+NUMBERED_VERSIONS = {"graph-3", "graph-4", "graph-5"}
+COURSE_MAPPING_VERSIONS = {"graph-4", "graph-5"}
+
+
 def extraction_config(config):
-    prompts = {"graph-1": PROMPT, "graph-2": LITERAL_PROMPT, "graph-3": NUMBERED_PROMPT}
+    prompts = {"graph-1": PROMPT, "graph-2": LITERAL_PROMPT,
+               "graph-3": NUMBERED_PROMPT, "graph-4": CONTEXT_PROMPT, "graph-5": NAMED_PROMPT}
     version = config.prompt_version if config.prompt_version in prompts else "graph-1"
     return config.model_copy(update=dict(prompt=prompts[version], prompt_version=version))
 
 
 def extraction_plan(bundle, config, offsets=None):
     config = extraction_config(config)
-    indexed = config.prompt_version == "graph-3"
+    indexed = config.prompt_version in NUMBERED_VERSIONS
     plan = plan_extraction(bundle, config, render=numbered if indexed else None)
     checks = {}
     for chunk in bundle:
@@ -189,5 +335,8 @@ def extraction_plan(bundle, config, offsets=None):
             key = chunk["chunk_id"]
             mapping = offsets[key] if offsets is not None else identity_offsets(chunk)
             trace(chunk, mapping, 0, len(chunk["text"]))
-            checks[key] = partial(check, chunk, mapping, indexed=indexed)
+            if config.prompt_version == "graph-5":
+                checks[key] = partial(check_named, chunk, mapping)
+            else:
+                checks[key] = partial(check, chunk, mapping, indexed=indexed)
     return replace(plan, tasks=tuple(replace(t, validate=checks[t.chunk_id]) for t in plan.tasks))

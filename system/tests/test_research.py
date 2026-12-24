@@ -13,7 +13,7 @@ def partial(tmp_path_factory):
     return build(bundle, cfg, lex, tmp_path_factory.mktemp("partial"), synthetic)["graphs"]
 
 
-@pytest.mark.parametrize("producer", ["0.6.0", "0.7.0", "0.7.1", "0.7.2"])
+@pytest.mark.parametrize("producer", ["0.6.0", "0.7.0", "0.7.1", "0.7.2", "0.7.3"])
 def test_reverify_earlier_research_package_without_rewriting(partial, tmp_path, producer):
     from kg_pipeline.llm.plan import digest
     from kg_pipeline.research.export import render, verify

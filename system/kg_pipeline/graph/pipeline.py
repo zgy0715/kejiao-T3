@@ -4,7 +4,8 @@ from ..contracts import stable_id, validate_bundle
 from ..llm import execute, records, replay, status
 from ..llm.plan import digest
 from ..llm.storage import folder as job_folder, load, save
-from .extraction import extraction_plan, identity_offsets
+from .course_mapping import build_mapping
+from .extraction import COURSE_MAPPING_VERSIONS, extraction_plan, identity_offsets
 from .judgments import decide, judgments
 from .names import normalize
 from .snapshot import finalize
@@ -18,7 +19,7 @@ class Paused(Exception):
 def build(bundle, config, lexicon, data, send=None, *, offsets=None, limit=None,
           request_id=None, progress=None, relation_prompt="original"):
     """Return complete source graphs or a resumable job report. send=None only reads checkpoints."""
-    if relation_prompt not in {"original", "direction-2"}:
+    if relation_prompt not in {"original", "direction-2", "direction-3"}:
         raise ValueError("unknown relation prompt")
     root = data / "runs"
     if offsets is None:
@@ -94,16 +95,20 @@ def build(bundle, config, lexicon, data, send=None, *, offsets=None, limit=None,
             return report
         lexicon_hash = digest(lexicon.model_dump())
         # Check local coverage for both sources before spending on any candidate pairs.
-        candidates = [src.synonyms(lexicon) for src in sources]
-        hashes = []
-        for src, pairs in zip(sources, candidates, strict=True):
+        for src in sources:
             src.audit.update(extraction_job=base.job_id, provider=config.provider, lexicon_hash=lexicon_hash,
                              normalization="NFKC-casefold-no-whitespace-v1",
                              character_metric="SequenceMatcher-no-autojunk", vector_metric="cosine",
                              retrieval=lexicon.model_dump(exclude={"vectors", "aliases", "features"}))
-            votes = review(src, "synonym", pairs, src.audit["lexicon_hash"])
-            hashes.append(src.resolve(votes, lexicon))
-        version = stable_id("mapping", base.metadata["course_id"], [hashes, lexicon_hash])
+        if base.config.prompt_version in COURSE_MAPPING_VERSIONS:
+            version = build_mapping(sources, lexicon, base, run, root, charges)
+        else:
+            candidates = [src.synonyms(lexicon) for src in sources]
+            hashes = []
+            for src, pairs in zip(sources, candidates, strict=True):
+                votes = review(src, "synonym", pairs, src.audit["lexicon_hash"])
+                hashes.append(src.resolve(votes, lexicon))
+            version = stable_id("mapping", base.metadata["course_id"], [hashes, lexicon_hash])
         graphs = {}
         for src in sources:
             decisions = []

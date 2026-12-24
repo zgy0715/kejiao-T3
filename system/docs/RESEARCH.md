@@ -1,6 +1,6 @@
 # Phase 5 图谱融合与研究分析
 
-工程 0.7.3，规则 research-1。输入为[最终分源快照](SOURCE_GRAPHS.md)。命令从 system 目录执行。[网页入口](WEB.md)可读取校验后的研究包。只有 research review 同时显式指定在线模式与匹配的任务编号才可能发起请求。
+工程 0.7.4，规则 research-1。输入为[最终分源快照](SOURCE_GRAPHS.md)。命令从 system 目录执行。[网页入口](WEB.md)可读取校验后的研究包。只有 research review 同时显式指定在线模式与匹配的任务编号才可能发起请求。
 
 ## X01 独立复核预算
 

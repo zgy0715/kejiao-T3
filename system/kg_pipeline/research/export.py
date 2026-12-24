@@ -86,7 +86,7 @@ def verify(directory):
     graphs = [read(directory / name) for name in ("ppt.json", "sub.json") if (directory / name).is_file()]
     report = analyze(*graphs)
     # Restore a compatible producer label only after matching the full recomputation.
-    for producer in ("0.6.0", "0.7.0", "0.7.1", "0.7.2"):
+    for producer in ("0.6.0", "0.7.0", "0.7.1", "0.7.2", "0.7.3"):
         previous = dict(report, version=producer)
         if directory.resolve().name == digest(previous)[:24]:
             report = previous

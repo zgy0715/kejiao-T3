@@ -1,4 +1,4 @@
-"""Local read-only HTTP entry point. No extraction or model calls here."""
+"""Local HTTP entry point; online questions require an explicit local configuration."""
 
 from flask import Flask, jsonify, send_from_directory
 from werkzeug.exceptions import HTTPException
@@ -10,10 +10,10 @@ from kg_pipeline.portal.http import portal
 WEB_DIST = ROOT / "webapp" / "dist"
 
 
-def create_app(settings: Settings | None = None, *, answer=None, validate=None, similarity=None) -> Flask:
+def create_app(settings: Settings | None = None, *, answer=None, validate=None, similarity=None, questions=None) -> Flask:
     config = settings or load_settings()
     app = Flask(__name__, static_folder=None)
-    app.register_blueprint(portal(config.data_dir, answer, validate, similarity))
+    app.register_blueprint(portal(config.data_dir, answer, validate, similarity, questions))
 
     @app.get("/api/health")
     def health():
@@ -55,4 +55,7 @@ def create_app(settings: Settings | None = None, *, answer=None, validate=None, 
 if __name__ == "__main__":
     settings = load_settings()
     configure_logging(settings)
-    create_app(settings).run(host="127.0.0.1", port=settings.port, debug=False, load_dotenv=False)
+    from kg_pipeline.portal.model_question import configured
+
+    create_app(settings, questions=configured(settings.data_dir)).run(
+        host="127.0.0.1", port=settings.port, debug=False, load_dotenv=False)

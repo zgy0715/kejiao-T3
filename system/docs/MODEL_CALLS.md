@@ -67,3 +67,4 @@ $demo = (& $python -m kg_pipeline llm demo | ConvertFrom-Json)
 - 任务保存在 `data/runs/账户/任务摘要/`。state.json 记录版本、提示词、参数、运行、请求、尝试、用量和响应摘要。`a<序号>.json` 为已采纳的结构化响应。回放只读本地已采纳结果。记录仅在本机保留，网页不负责运行任务。
 - 用 Ctrl+C 中断，或在另一终端执行 `llm cancel 任务ID`。外部取消在下一次发送前生效，在途请求仍可能计费。重新执行原命令恢复。status 的 failures 列出失败的请求 ID。自动重试耗尽后，原命令跳过该项，带 `--request-id 请求ID` 可单独追加一次尝试，不覆盖已采纳结果。
 - first_pass_ratio 使用已尝试请求数作分母，失败、格式错误和超时计入；empty_results 记录已采纳的空响应。状态 complete 只表示本批次全部请求完成。候选模型比较还需检查完整三轮、首次结构通过率、原句定位、费用和抽检结果。
+- graph-5 原始失败回复可以经[离线重新验收](SOURCE_GRAPHS.md#graph-5-候选校验与离线重新验收)采纳。`revalidated` 单列这类请求数。原 Attempt 的 error、响应文件、用量与费用保留，原首试采纳数不随复验回填。回放核对原文件摘要与 Request 中的复验凭据。

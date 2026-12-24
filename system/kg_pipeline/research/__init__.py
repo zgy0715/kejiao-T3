@@ -4,6 +4,7 @@ from collections import defaultdict
 
 from ..config import VERSION
 from ..contracts import relation_key, stable_id
+from ..graph.course_mapping import canonical_labels, usage as mapping_usage
 from .fusion import Input, fuse, linked
 from .metrics import compare, describe
 from .review import review
@@ -49,6 +50,11 @@ def analyze(*graphs):
         src.stable = {canonical(src, key) for key in src.audit["stages"]["stable"]}
     nodes = {n["id"]: n for n in result["nodes"]}
     result["statistics"] = {src.kind: describe(src, nodes) for src in inputs}
+    receipt = inputs[0].audit.get("course_mapping")
+    if receipt is not None:
+        result["statistics"]["course_mapping"] = mapping_usage(receipt)
+        labels = canonical_labels(result["snapshot"]["course_id"], receipt)
+        result["canonical_names"] = {cid: labels[cid] for cid in nodes if cid in labels}
     if result["unavailable"]:
         return result
     ppt, sub = inputs

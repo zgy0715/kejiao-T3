@@ -10,6 +10,8 @@ type Metric = {
   containment: { depth: number | null }
   total_degree_mean: number | null
   exclusions: Record<string, number>
+  stages: Record<string, number>
+  judgments: { completed: number; conflicts: number; support_rate: number | null }
   quality: { completed_chunks: number }
 }
 type Candidate = {
@@ -27,6 +29,8 @@ type Result = {
   statistics: {
     ppt?: Metric
     sub?: Metric
+    course_mapping?: {pairs: number; requests: number; attempts: number; same: number; different: number;
+      uncertain: number; actual_cny: string; uncertain_cny: string}
     shared: number
     union: number
     subtitle_only: number
@@ -95,7 +99,7 @@ export function Research({ meta, graph }: { meta: Meta; graph: Graph }) {
         </div>
       </div>
       <p>
-        范围 {data.snapshot.scope_id}　·　
+        {meta.chunk_count} 个片段　·　
         {(['ppt', 'sub'] as const)
           .map((k) => sources[k] + ' ' + (meta.views[k] ? sources[meta.coverage[k]] : '缺失'))
           .join('　')}
@@ -112,6 +116,39 @@ export function Research({ meta, graph }: { meta: Meta; graph: Graph }) {
           。仅列已完成的来源。
         </p>
       )}
+      <div className="researchGrid qualityGrid">
+        <section>
+          <h3>关系从抽取到发布</h3>
+          <p className="muted">各阶段为去重后的关系数，可查看稳定性与语义核验带来的变化。</p>
+          <div className="stageLegend"><span>课件</span><span>字幕</span></div>
+          {Object.entries({raw:'原始候选',stable:'三轮稳定',located:'原文定位',verified:'语义通过',final:'最终保留'}).map(([stage,label])=>
+            <div className="stageRow" key={stage}>
+              <strong>{label}</strong>
+              <div>{(['ppt','sub'] as const).map(source=>{
+                const metric=stats[source]
+                return metric ? <div className={'stageBar '+source} key={source}>
+                  <i style={{width:100*metric.stages[stage]/Math.max(stats.ppt?.stages.raw || 0,stats.sub?.stages.raw || 0,1)+'%'}}/>
+                  <b>{metric.stages[stage]}</b>
+                </div> : null
+              })}</div>
+            </div>)}
+        </section>
+        <section>
+          <h3>语义核验统计</h3>
+          {stats.course_mapping && <div className="mappingQuality">
+            <small>课程级术语归并</small>
+            <strong>{stats.course_mapping.same}<small> / {stats.course_mapping.pairs} 对同义候选确认</small></strong>
+            <p>不同义 {stats.course_mapping.different} · 不确定 {stats.course_mapping.uncertain}</p>
+            <small>{stats.course_mapping.attempts} 次尝试 · 用量估价 ¥{stats.course_mapping.actual_cny}</small>
+          </div>}
+          {(['ppt','sub'] as const).map(source => stats[source] && <div className="verifyRow" key={source}>
+            <b>{sources[source]}</b>
+            <span>{stats[source]!.judgments.completed} 组判断 · {stats[source]!.judgments.conflicts} 组冲突</span>
+            <strong>{stats[source]!.judgments.support_rate === null ? '—' : (100*stats[source]!.judgments.support_rate!).toFixed(0)+'%'}</strong>
+          </div>)}
+          <small>这里的支持比例来自模型判断，教学正确率仍需抽检。</small>
+        </section>
+      </div>
       <div className="researchGrid">
         <section>
           <h3>分源规模与质量</h3>
@@ -263,7 +300,7 @@ export function Research({ meta, graph }: { meta: Meta; graph: Graph }) {
                 onClick={() => select(e.id)}
               >
                 {names[e.key[0]]} · {types[e.key[1]]} · {names[e.key[2]]}{'　'}
-                <span className={candidates[e.id] ? 'orange' : ''}>{sources[e.state || '']}</span>
+                <span className={candidates[e.id] ? 'orange' : ''}>{sources[e.state || ''] || e.sources.map(s=>sources[s]).join(' · ')}</span>
                 {candidates[e.id] &&
                   ' · ' +
                     verdicts[

@@ -16,6 +16,8 @@ from ..llm.storage import save
 from ..preparation.inventory import digest as file_hash
 from . import Lexicon, build, extraction_plan
 from .demo import example, synthetic
+from .course_mapping import verify_mapping
+from .revalidation import revalidate
 from .snapshot import content_digest
 
 
@@ -23,22 +25,26 @@ def register(commands):
     graph = commands.add_parser("graph", help="Build and verify separate source graphs")
     actions = graph.add_subparsers(dest="action", required=True)
     actions.add_parser("verify").add_argument("path", type=Path)
-    for action in ("demo", "estimate", "run", "replay"):
+    for action in ("demo", "estimate", "run", "replay", "revalidate"):
         p = actions.add_parser(action)
         if action != "demo":
             inputs = p.add_mutually_exclusive_group()
             inputs.add_argument("--bundle", type=Path)
             inputs.add_argument("--scope", type=Path, help="Reviewed learning or experiment selection")
+            if action == "revalidate":
+                inputs.add_argument("--inputs", type=Path, help="Local trial bundle and original offset mappings")
             p.add_argument("--root", type=Path, default=ROOT.parent)
             p.add_argument("--plan", type=Path)
             p.add_argument("--config", type=Path, required=action != "estimate")
         if action in {"run", "replay"}:
-            p.add_argument("--relation-prompt", choices=("original", "direction-2"), default="original")
+            p.add_argument("--relation-prompt", choices=("original", "direction-2", "direction-3"), default="original")
             p.add_argument("--lexicon", type=Path, help="Frozen vectors and rules. Omit to stop after extraction")
         if action == "estimate":
             p.add_argument("--workload", type=Path)
         if action == "run":
             p.add_argument("--online", action="store_true")
+        if action == "revalidate":
+            p.add_argument("--apply", action="store_true", help="Adopt eligible local replies; otherwise preview")
         if action in {"demo", "run"}:
             p.add_argument("--limit", type=int)
             p.add_argument("--request-id")
@@ -92,6 +98,7 @@ def verify_graph(graph):
             or snap["content_hash"] != content or source not in {"ppt", "sub"}
             or snap["snapshot_id"] != stable_id("snapshot", snap["course_id"], [source, content])):
         raise ValueError("invalid graph snapshot or checksum")
+    verify_mapping(graph)
     return snap
 
 
@@ -134,7 +141,12 @@ def dispatch(args, data):
             if args.action == "run" and not args.online:
                 raise ValueError("no network access without --online")
             cfg = Config.model_validate(read(args.config)) if args.config else Config()
-            if args.scope:
+            if getattr(args, "inputs", None):
+                inputs = read(args.inputs)
+                bundle, offsets = inputs["bundle"], inputs["offsets"]
+                if any(r.get("record_type") == "Scope" and r.get("purpose") != "trial" for r in bundle):
+                    raise ValueError("use --scope for a reviewed selection")
+            elif args.scope:
                 from ..preparation.frozen import frozen_input
 
                 bundle, offsets = frozen_input(data, args.root, args.plan or data / "manifests/prepare.local.json",
@@ -148,6 +160,10 @@ def dispatch(args, data):
                 result = estimate(plan, read(args.workload) if args.workload else None)
                 result.update(purpose=plan.metadata.get("purpose", "trial"), scope_id=plan.metadata["scope_id"])
                 print(json.dumps(result, indent=2))
+                return 0
+            if args.action == "revalidate":
+                result = revalidate(extraction_plan(bundle, cfg, offsets), data / "runs", apply=args.apply)
+                print(json.dumps(result, ensure_ascii=False, indent=2))
                 return 0
             lexicon = Lexicon.model_validate(read(args.lexicon)) if args.lexicon else None
             send = online_sender(cfg) if args.action == "run" else None

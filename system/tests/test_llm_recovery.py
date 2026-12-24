@@ -46,6 +46,33 @@ def test_recover_disconnected_process_conservatively(tmp_path, trial_bundle, llm
     assert len(replay(tmp_path, plan.job_id)) == 1
 
 
+def test_transient_checkpoint_sharing_violation_does_not_repeat_requests(tmp_path, trial_bundle, llm_config, monkeypatch):
+    import os
+
+    original_replace = os.replace
+    failures = []
+
+    def transient(source, target):
+        if target.name == "state.json" and target.exists() and not failures:
+            failures.append(1)
+            raise PermissionError("temporary file sharing violation")
+        return original_replace(source, target)
+
+    monkeypatch.setattr(os, "replace", transient)
+    plan = plan_trial(trial_bundle, llm_config)
+    sent = []
+
+    def sender(*_):
+        sent.append(1)
+        return ok(len(sent))
+
+    result = execute(plan, tmp_path, sender)
+    assert failures == [1]
+    assert result["accepted"] == result["attempts"] == len(sent) == 6
+    assert result["uncertain_cny"] == result["reserved_cny"] == "0"
+    assert len(replay(tmp_path, plan.job_id)) == 6
+
+
 def test_known_usage_missing_or_over_cap_blocks_automatic_resume(tmp_path, trial_bundle, llm_config):
     plan = plan_trial(trial_bundle, llm_config)
     err = execute(plan, tmp_path, lambda *_: ok(1) | {"usage": {}})

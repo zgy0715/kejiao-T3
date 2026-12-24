@@ -9,11 +9,17 @@ from .extraction import extraction_plan, identity_offsets, locate
 
 
 def register(data, pilot, bundle, offsets, configs):
-    scope, = [c for c in bundle if c["record_type"] == "Scope"]
-    if scope["purpose"] != "trial":
-        raise ValueError("only development trials may be inspected here")
-    runs = [summarize(pilot / "runs", extraction_plan(bundle, cfg, offsets), bundle, offsets)
-            for cfg in configs]
+    return register_index(data, [(pilot/"runs", extraction_plan(bundle, cfg, offsets), bundle, offsets)
+                                 for cfg in configs])
+
+
+def register_index(data, jobs):
+    runs = []
+    for root, plan, bundle, offsets in jobs:
+        scope, = [c for c in bundle if c["record_type"] == "Scope"]
+        if scope["purpose"] != "trial":
+            raise ValueError("only development trials may be inspected here")
+        runs.append(summarize(root, plan, bundle, offsets))
     if not runs or len({r["job"] for r in runs}) != len(runs):
         raise ValueError("choose distinct pilot jobs")
     path = data / "indexes/pilots.json"
@@ -61,7 +67,12 @@ def summarize(root, plan, bundle, offsets=None):
         rows.append(row)
         if not row["accepted"]:
             continue
+        if req.get("revalidation"):
+            row["revalidation"] = dict(attempt_id=req["accepted_attempt_id"], **req["revalidation"])
         response = t.validate(results[t.request_id])
+        if hasattr(response, "candidate_rejections"):
+            row["rejections"] = response.candidate_rejections
+            row["rejection_count"] = len(response.candidate_rejections)
         mapping = offsets[t.chunk_id] if offsets is not None else identity_offsets(chunk)
         for item in response.items:
             proof = locate(chunk, mapping, item)
@@ -73,9 +84,13 @@ def summarize(root, plan, bundle, offsets=None):
                                          kind=edge.type, condition=edge.condition, quote=proof["quote"]))
     # Only failures emitted after schema validation count as structurally valid.
     structural = sum(r["first"] in {None, "unsupported_name", "unlocated_quote", "ambiguous_quote",
-                                    "invalid_endpoint"} for r in rows)
+                                    "invalid_endpoint", "no_grounded_items"} for r in rows)
     elapsed = [a["elapsed_ms"] for a in state["accounting"].values() if "elapsed_ms" in a]
     return dict(job=plan.job_id, prompt=plan.config.prompt_version, model=plan.config.model,
+                scope_id=plan.metadata["scope_id"], dataset_version=plan.metadata["dataset_version"],
+                chunk_count=len(chunks), status=state["summary"]["status"], reason=state["summary"]["reason"],
+                rejection_count=sum(row.get("rejection_count",0) for row in rows),
+                revalidated=sum("revalidation" in row for row in rows),
                 rows=rows, errors=dict(errors), structural=structural,
                 median_ms=median(elapsed) if elapsed else None,
                 **{k: state["summary"][k] for k in ("planned", "accepted", "attempts", "first_pass",

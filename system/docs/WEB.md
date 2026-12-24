@@ -1,8 +1,26 @@
-# Phase 6 学习与研究入口
+# 网页运行、发布与浏览器检查
 
-工程 0.7.3，从 system 目录在 PowerShell 7 下操作。使用前执行一次 `./scripts/setup.ps1`。已安装旧版依赖时也要按更新后的锁文件重新安装。
+工程 0.7.4，从 system 目录在 PowerShell 7 下操作。使用前执行一次 `./scripts/setup.ps1`。已安装旧版依赖时也要按更新后的锁文件重新安装。
 
 本机显式登记后，导航栏显示[课程资料](http://127.0.0.1:5050/materials)。登记流程和回归方法见[章节核查](CHAPTER_AUDIT.md)。学习、研究分别优先读取当前学习版和实验版，缺少时优先回退到试跑，跨页面查看已选版本时保留其编号。选择器标明用途和历史版本。
+
+## 启动本机已有课程与作者验收
+
+在 system 目录执行 `./scripts/start.ps1`，打开[课程首页](http://127.0.0.1:5050/)。当前服务读取相同数据根目录下的已有发布。核对服务连接可访问[健康检查](http://127.0.0.1:5050/api/health)。
+
+下表介绍现有页面，供作者认识当前功能。产品方向和逐项验收任务见[网页产品重修与作者验收](PRODUCT_REDESIGN.md)。
+
+| 现有页面 | 当前提供的内容 |
+| --- | --- |
+| 首页（/） | 课程、历史图谱和当前试跑入口 |
+| 知识地图（/archive） | 历史课程的章节与网络浏览 |
+| 学习（/learn） | 当前融合图及分源查看、知识点、关系、引用卡和学习记录 |
+| 课程资料（/materials） | 已登记的 PPT 页、课堂字幕、检索及讲段候选对应 |
+| 研究（/insights） | 来源图指标、可比性和可用的研究数据 |
+| 试跑核查（/pilots） | 原始请求、各轮结果、失败原因以及抽取阶段记录 |
+| 问答（/ask） | 当前概念下的原文检索 |
+
+真实使用的反馈和页面判定由作者确认。下文浏览器操作用于开发者检查现有功能。
 
 ## 课程首页与试跑核查
 
@@ -16,28 +34,36 @@ $python = '.\.venv\Scripts\python.exe'
 
 1. 旧展示目录只需 courses.json 与 graphs 下对应的展示文件。打开[首页](http://127.0.0.1:5050/)，选择旧课进入[总览](http://127.0.0.1:5050/archive)。核对核心图最多 80 个点，切换完整图、章节、来源与关系类型。按别名选点，检查首批邻居及展开，缺失来源须提示。旧版计数按名称和有向三元组去重，不能作研究分母。
 2. 打开[核查页](http://127.0.0.1:5050/pilots)，切换提示方案、片段和轮次。检查未采纳请求没有补入其他轮次的结果。页面只统计抽取阶段，判断、复核和其他任务的费用应另查同一账户的完整账本。
-3. 打开[学习页](http://127.0.0.1:5050/learn)查看已发布的版本，点击连线或关系列表核对条件、原页与时间。试跑可在数据根 indexes/trial-notes.json 中登记一个对象，release_id 绑定单个试跑版本，notes 将该版本的边 ID 映射到非空疑点说明。旧版带标注时首页保留历史入口，标注不改变模型票、发布文件和研究数据。
+3. 打开[学习页](http://127.0.0.1:5050/learn)查看已发布的版本，点击连线或关系列表核对条件、原页与时间。试跑可在数据根 indexes/trial-notes.json 中用 releases 按发布 ID 登记多份疑点，每份将该版本的边 ID 映射到非空说明。旧的单份 release_id/notes 格式兼容。旧版带标注时首页保留历史入口，标注不改变模型票、发布文件和研究数据。
 4. 到研究页检查同一版本。覆盖不完整时禁止显示正式差集。无视频时只展示字幕原时间。
+
+完整网络节点过多时按实际连通分量布局，孤立节点集中，优先显示连接较多的知识点名称。缩放、切换分支图、搜索与目录均可浏览原有节点及联系。布局只改变前端坐标。可在 webapp 下通过 `node --test tests/network-layout.test.mjs` 检查分组和顺序稳定性。
 
 ## 离线演示
 
+在独立 PowerShell 窗口使用临时合成数据目录和端口 5051。后续本节的发布和预览命令都使用这个窗口中的环境。
+
 ```powershell
 $python = '.\.venv\Scripts\python.exe'
+$env:KG_DATA_DIR = Join-Path ([System.IO.Path]::GetTempPath()) 'kejiao-t3-web-demo'
+$env:KG_PORT = '5051'
+$env:KG_QA_CONFIG = $null
+& $python -m kg_pipeline init
 & $python -m kg_pipeline web-demo
 & $python -m kg_pipeline releases
 .\scripts\start.ps1
 ```
 
-打开[学习页](http://127.0.0.1:5050/learn)，选择查找样例，再选二分查找。课件给出定义，字幕用三个数演示查找。 [研究页](http://127.0.0.1:5050/insights) 应显示 3 条共同、1 条仅课件和 2 条字幕候选。点击候选可查看原句和时间。这组数据没有复核，显示待复核。环境查询在 [/health](http://127.0.0.1:5050/health)。按 Ctrl+C 停止服务。自定义端口沿用本地配置。
+打开[合成学习页](http://127.0.0.1:5051/learn)，选择查找样例，再选二分查找。课件给出定义，字幕用三个数演示查找。[合成研究页](http://127.0.0.1:5051/insights) 应显示 3 条共同、1 条仅课件和 2 条字幕候选。点击候选可查看原句和时间。这组数据的复核状态为待复核。环境查询在[健康页](http://127.0.0.1:5051/health)。按 Ctrl+C 停止服务。
 
 web-demo 使用自行编写的合成句子和固定响应，在 raw 下生成 PPTX 和 SRT，经双源三轮、融合、重算校验和发布。只切换 ds 的 trial 指针。重复运行相同输入复用账本。测试和演示不读取真实课件或在线凭据。
 
 ## 接入原页
 
-PowerPoint 可用时，在数据根目录 raw 下放置与登记路径、哈希一致的本地 PPTX，按原始页码导出 PNG。下面使用刚生成的合成课件。自定义数据根需将 $data 改为实际目录并保持与 KG_DATA_DIR 一致。多版本时选择与本次课件内容哈希前 16 位匹配的文件。
+PowerPoint 可用时，在数据根目录 raw 下放置与登记路径、哈希一致的本地 PPTX，按原始页码导出 PNG。下面在合成演示窗口中使用刚生成的课件。多版本时选择与本次课件内容哈希前 16 位匹配的文件。
 
 ```powershell
-$data = (Resolve-Path .\data).Path
+$data = (Resolve-Path -LiteralPath $env:KG_DATA_DIR).Path
 $deck = Get-ChildItem "$data\raw\search-demo\*.pptx" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 $media = .\scripts\render-slides.ps1 -Deck $deck.FullName -AssetId asset:ds:deck -Pages 1 -DataDir $data
 & $python -m kg_pipeline web-demo --media $media
@@ -47,6 +73,8 @@ $media = .\scripts\render-slides.ps1 -Deck $deck.FullName -AssetId asset:ds:deck
 
 ## 发布其他研究结果
 
+以下继续使用合成演示的数据根目录。
+
 ```powershell
 $demo = (& $python -m kg_pipeline research demo | ConvertFrom-Json)
 & $python -m kg_pipeline publish $demo.directory --review $demo.review
@@ -55,7 +83,7 @@ $demo = (& $python -m kg_pipeline research demo | ConvertFrom-Json)
 
 该演示使用甲、乙等符号，包含 5 条关系和 2 条经模拟复核的候选。复核结果的默认文件名带内容摘要，须使用对应比较导出的原文件。省略 --review 保留原始差集。发布先调用 research verify，校验来源记录、卡片和引用，再保存只读内容包。最后按课程和用途原子替换当前指针。校验失败时原指针保持不变。可在课程选择框读取旧版本，重新发布相同输入及同一组附件可恢复对应内容。历史包和运行账本不可手工编辑。
 
-学习和实验须从[冻结范围](SOURCE_GRAPHS.md)重新构建。发布校验拒绝缺少计划来源的结果。网页不执行构图或付费调用。
+学习和实验须从[冻结范围](SOURCE_GRAPHS.md)重新构建。发布校验拒绝缺少计划来源的结果。网页资料浏览只读取已有发布。联网问答按本机配置、允许的发布版本和显式请求开启。
 
 ## 接口和数据范围
 

@@ -42,6 +42,36 @@ def test_archive_is_explicit_and_isolated(archive):
     assert client.get("/api/archive/stale/ds").status_code == 404
 
 
+def test_overview_groups_by_chapter_without_counting_shared_concepts_twice(archive):
+    client, register, _ = archive
+    assert register() == 0
+    path = "/api/archive/" + client.get("/api/archive").json["version"] + "/ds?scope=overview"
+    result = client.get(path).json
+    assert len(result["directory"]) == 3 and result["total_edges"] == 1
+    a, b = result["groups"]
+    assert (a["id"], a["count"], a["relations"]) == ("a", 2, 1)
+    assert (b["id"], b["count"], b["relations"]) == ("b", 2, 0)
+    assert a["shared"] == b["shared"] == ["乙"]
+    assert a["topics"] == ["甲", "乙"]
+    filtered = client.get(path + "&view=sub").json
+    assert filtered["groups"][0]["shared"] == []
+    assert filtered["groups"][1]["count"] == 0
+    assert client.get(path + "&kind=contains").json["groups"][1]["count"] == 0
+    assert not result["nodes"] and not result["edges"]
+
+
+def test_chapter_map_shows_only_recorded_links_with_direction_and_evidence(archive):
+    client, register, _ = archive
+    assert register() == 0
+    path = "/api/archive/" + client.get("/api/archive").json["version"] + "/ds?scope=overview"
+    chapter = client.get(path + "&chapter=a").json
+    assert [n["name"] for n in chapter["nodes"]] == ["甲", "乙"]
+    edge, = chapter["edges"]
+    assert edge["key"] == ["甲", "contains", "乙"]
+    assert [n["text"] for n in edge["notes"]] == ["例句", "例句"]
+    assert not client.get(path + "&chapter=b").json["edges"]
+
+
 def test_core_focus_and_missing_source_stay_in_selected_chapter(archive):
     client, register, graphs = archive
     part = graphs["ppt"]["a"]
