@@ -22,6 +22,17 @@
 
 真实使用的反馈和页面判定由作者确认。下文浏览器操作用于开发者检查现有功能。
 
+## 图谱改版后的验收场景（待实现）
+
+当前 `/archive` 用于历史图浏览，`/learn` 的试跑卡使用原文摘录。下列场景对应[产品重修方向](PRODUCT_REDESIGN.md)和[教学内容设计](TEACHING_CONTENT.md)。开发前先审阅示意图，实施后再记录结果。
+
+1. 桌面 1280×720 首次进入全课，检查实际覆盖、章节、核心点名和有依据的跨章联系。未覆盖时说明缺口。搜索未展开的点，进入章、讲和局部，再按原路返回。
+2. 整讲首屏能辨认多个主题。选点看含义、条件和来源，选线看具体联系。核对焦点、缩放和位置保持，确认纯引用点、缺证和待核关系没有生成无依据的结论。
+3. 从一句讲解打开对应原页或字幕，检查命中高亮、展开上下文、翻页与返回。切换来源后核对每条引文与当前快照一致。不能把切换前的选中内容误留在另一来源。
+4. 在 390×844 下重复点选、查看证据和返回，检查标签遮挡、详情关闭和触控可达性。断开外网后仍能读取本机已发布内容。
+
+记录发布版本、来源、视口和失败步骤。开发者浏览器回归与作者实际操作分栏记录，历史图冒烟检查不能代替新版验收。
+
 ## 课程首页与试跑核查
 
 在 system 目录用 PowerShell 执行。以下两个命令只读已存在的本机材料，分别写入独立索引，不联网。路径变量分别指向旧展示数据目录、已完成的试跑数据目录和试跑时的本机模型配置。未登记时不展示对应入口。
@@ -90,7 +101,7 @@ $demo = (& $python -m kg_pipeline research demo | ConvertFrom-Json)
 - GET /api/meta 读取当前课程。history=1 包含历史发布。release_id 固定单一版本。图谱请求携带 course、release_id、view、snapshot_id。source=mixed 兼容 merged，参数冲突返回 400，缺项 404，版本不兼容 409。无已发布版本时首页给出指引。
 - GET /api/graph、/api/node、/api/concepts/{id}、/api/concepts/{id}/relations、/api/search 共用版本选择。章节、关系类型和来源状态分别使用 chapter、relation_type、source_state。概念邻域按不同邻居截取，默认 8 个。先修、应用、对比优先进入重点联系，共最多 3 条，排除潜在冲突。列表按 limit 和 next_cursor 继续查询，改变条件须重置游标。讲解卡仅展示同来源已核验原句。当前不自动改写事实或生成程序示例。
 - GET /api/relations/{id}/evidence 仅返回该边的依据，独立复核另列。GET /api/media/{id} 只接受当前包登记的文件，按摘要核对，视频支持 Range。下载不开放路径参数。
-- POST /api/question 传入相同版本参数、concept_id、question 和可选 history。服务端最多使用最近 3 轮、6 条引用和 4500 个引文字符。默认文本排序，有本地 similarity 实现时两路各取前 10，按倒数排名融合。create_app 可注入 answer 与 validate 进行独立测试。越界或核验不通过，整次生成文字清空。在线提供方、向量模型、问答令牌预算与真实语义质量需另行接入和验证。
+- POST /api/question 传入相同版本参数、concept_id、question 和可选 history。服务端最多使用最近 3 轮、6 条引用和 4500 个引文字符。默认文本排序，有本地 similarity 实现时两路各取前 10，按倒数排名融合。create_app 可注入 answer 与 validate 进行独立测试。越界或核验不通过，整次生成文字清空。在线问答已有本机 `KG_QA_CONFIG` 配置入口。真实问答的发送范围、费用与质量需单独确认和验证。
 - GET /api/insights、/api/metrics、/api/comparisons、/api/comparisons/{id}、/api/snapshots/{id}、/api/runs、/api/runs/{id} 返回冻结指标、版本和运行信息。GET /api/export 的 format 为 csv、candidates、json 或 svg，使用选中版本的完整范围。页面下钻仅过滤关系清单，不改变主表和导出分母。
 - 浏览器只在本机保存 kg.learn.v2.课程ID。以概念 ID 读取，已确认合并可按重定向查询。可在同源读取旧键，或在旧站点开发者工具运行 [导出脚本](../scripts/export-legacy.js)，按原课程 ID 导出。脚本支持 kg.note.课程.名称 和 kg.progress.v1 中按课程、名称嵌套的数值状态。先保留原始 JSON，再在新页“迁移学习记录”中预览。无法唯一匹配的行手动认领，冲突版本保留于各知识点下。重复导入会去重，当前页面可在下一次编辑前撤销。刷新后未认领条目可从原文件再次载入。浏览器清除站点数据会删除本地笔记。
 

@@ -2,7 +2,7 @@
 
 0.5.0 保留本文的简化候选演示。正式分源提示词、逐对象判断、证据定位与图谱输出由 [graph 命令](SOURCE_GRAPHS.md)负责。两套提示词使用不同任务键。graph 各阶段沿用下述账户、费用、取消与回放机制。
 
-工程版本 0.4.0。命令从 system 目录执行。运行本地示例不需要联网、密钥或课程材料。命令行在标准输出返回 JSON，进度写入标准错误流。退出码 0 表示命令成功，1 表示任务暂停、取消或未完成，2 表示配置、文件或输入错误。
+以下保留 0.4.0 引入的调用示例，现行工程为 0.7.4。命令从 system 目录执行。运行本地示例不需要联网、密钥或课程材料。命令行在标准输出返回 JSON，进度写入标准错误流。退出码 0 表示命令成功，1 表示任务暂停、取消或未完成，2 表示配置、文件或输入错误。
 
 ## 五分钟离线自验
 
@@ -43,10 +43,21 @@ $demo = (& $python -m kg_pipeline llm demo | ConvertFrom-Json)
 
 同义、讲解、关系、事实、X01 填待独立判断对象数，各乘三。card_generation、answer_generation 和 answer_validation 填实际计划请求次数。合计见 total_requests、total_max_attempts、total_max_output_tokens 和 total_max_cost_cny。金额假定各阶段采用当前配置的费率与上限，不同提供方需分开核算。没有填写的额外阶段不计入合计。这里只估算后续任务，不执行图谱构建或复核。
 
+## 教学内容增量估价
+
+[教学讲解方案](TEACHING_CONTENT.md)将原图讲解资格、撰写和事实核验分开。以下只说明如何使用现有估算项，未接入自动生成流水线。
+
+- `explanation` 统计分源图中概念是否有独立讲解的判断对象，不能代替对新写句子的核验。
+- `card_generation` 填实际计划的生成请求次数。若整理事实也需推理，分列其次数并计入对应请求总量。复用合格原文、确定性排版与本地执行演示无需生成请求。
+- `fact` 填需要重新核验的独立事实数，估算器按每条三次判断计算。一个对象可能产生多条事实。生成次数与事实条数分别估计。
+- `additional_requests` 列出附加工作量，`total_requests` 还包含基础片段任务。仅估算教学增量时剔除已完成且可复用的基础任务，按阶段单列正常请求、重试上限、令牌与费用。尚不清楚事实条数时先给区间和停止条件。
+
+核对实际用量、待核费用与可用额度后，将发送给模型的文字范围、脱敏方式、预计费用和最高限额交作者确认。新增讲次、付费方案变更、真实问答与 X01 分别授权。页面阅读和离线重放不触发新请求。
+
 ## 真实调用的准备条件
 
 1. 复制 [llm.example.json](../configs/llm.example.json) 到 `configs/llm.local.json`。本地文件被 Git 忽略。密钥放在进程环境变量 KG_LLM_API_KEY 或 `system/.env.local`，进程变量优先。不要在配置、命令参数、URL 或提示词中写入密钥。
-2. 核实提供方授权、版本、JSON 输出兼容性、价格、参数与输入限制，并核查发送范围和个人信息。需要支持 messages 形式的 HTTPS 聊天接口，返回 choices、finish_reason、message.content 和 usage.prompt_tokens、usage.completion_tokens。endpoint 填完整 POST 地址，不支持重定向、凭据和查询字符串。provider、model 和 model_revision 记录提供方、模型和已知修订号，无法确定修订号时保留 null。尚未实测外部供应商。
+2. 核实提供方授权、版本、JSON 输出兼容性、价格、参数与输入限制，并核查发送范围和个人信息。需要支持 messages 形式的 HTTPS 聊天接口，返回 choices、finish_reason、message.content 和 usage.prompt_tokens、usage.completion_tokens。endpoint 填完整 POST 地址，不支持重定向、凭据和查询字符串。provider、model 和 model_revision 记录提供方、模型和已知修订号，无法确定修订号时保留 null。首讲已有真实调用记录，新增任务仍须核对实际配置和授权。
 3. input_token_cap 填供应商可保证的单次计费输入上限，须覆盖消息模板和服务端开销。另以序列化消息字节数检查明显过小的配置。字节检查不保证真实分词上限。input_cny_per_million 和 output_cny_per_million 分别填写每百万输入、输出 token 的保守人民币单价，budget_cny 是本地账户的累计预算。金额使用非负十进制字符串。非线性费率或存在未覆盖费用时不要启动。建议同时设置供应商侧硬限额。
 4. 默认 temperature 为 0.2、max_tokens 为 4096、单次网络超时为 120 秒、自动重试上限 2。thinking 为 omit 表示不发送该字段，只有提供方明确支持时才设置 disabled。一个预算账户串行执行，同一时刻最多一个在途请求。
 5. 先用本地配置估算。只有需要实际向提供方发送文本并接受可能的费用时，才运行带 `--online` 的命令。先用 `--limit 1` 检查一个逻辑请求，单个请求仍可能执行重试。

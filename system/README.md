@@ -4,6 +4,8 @@
 
 作者验收已有本机课程时，启动服务后打开[课程首页](http://127.0.0.1:5050/)，按[产品重修与作者验收](docs/PRODUCT_REDESIGN.md)确认的单项任务操作。合成演示使用[独立数据目录](docs/WEB.md#离线演示)。
 
+现行工程为 v0.7.4。[教学内容设计](docs/TEACHING_CONTENT.md)说明如何从分源图走向可核查的知识点讲解和具体关系说明。[数据契约](docs/DATA_CONTRACTS.md)列明当前限制。设计中的生成与核验流程尚无运行命令。
+
 | 命令 | 用途 |
 |---|---|
 | `.\scripts\setup.ps1` | 按 uv.lock、package-lock.json 安装依赖，初始化目录并执行完整检查 |
