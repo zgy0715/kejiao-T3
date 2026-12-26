@@ -22,6 +22,8 @@ def main(argv: list[str] | None = None) -> int:
     validate.add_argument("file", type=Path)
     preparation = commands.add_parser("prepare", help="Prepare local materials and a quality report")
     audit = commands.add_parser("audit-chapter", help="Inspect chapter mappings locally without publishing")
+    teaching = commands.add_parser("audit-teaching", help="Inspect explanation evidence in a verified research package offline")
+    teaching.add_argument("directory", type=Path)
     materials = commands.add_parser("materials", help="Register a local chapter reader without publishing a graph")
     materials.add_argument("--media", type=Path)
     for command in (audit, materials):
@@ -52,6 +54,12 @@ def main(argv: list[str] | None = None) -> int:
         return print_schema() if args.command == "schema" else check_file(args.file)
 
     try:
+        if args.command == "audit-teaching":
+            import json
+            from .teaching import audit_teaching
+
+            print(json.dumps(audit_teaching(args.directory), ensure_ascii=False, indent=2))
+            return 0
         settings = load_settings()
         configure_logging(settings)
         if args.command == "pilots":
