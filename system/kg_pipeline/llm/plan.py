@@ -137,7 +137,8 @@ def plan_trial(bundle: list[dict], config: Config) -> Plan:
     return plan_extraction(bundle, config)
 
 
-def plan_extraction(bundle: list[dict], config: Config, *, render=None) -> Plan:
+def plan_extraction(bundle: list[dict], config: Config, *, render=None, rendered=None,
+                    structured_metadata=None) -> Plan:
     records = validate_bundle(bundle)
     scopes = [r for r in records if r.record_type == "Scope"]
     if len(scopes) != 1:
@@ -162,9 +163,17 @@ def plan_extraction(bundle: list[dict], config: Config, *, render=None) -> Plan:
         metadata.update(protocol="frozen-1", purpose=scope.purpose,
                         source_inputs={s: digest([c.model_dump() for c in chunks if c.source_kind == s])
                                        for s in sorted({c.source_kind for c in chunks})})
-    messages = {c.chunk_id: render(c.text) if render else c.text for c in chunks}
-    if render:
+    if rendered is not None:
+        if render is not None or set(rendered) != {c.chunk_id for c in chunks}:
+            raise ValueError("invalid rendered input manifest")
+        messages = rendered
+    else:
+        messages = {c.chunk_id: render(c.text) if render else c.text for c in chunks}
+    if render or rendered is not None:
         metadata["rendered_hash"] = digest(messages)
+    if structured_metadata is not None:
+        metadata["structured_hash"] = structured_metadata["manifest_hash"]
+        metadata["structured_sources"] = structured_metadata["sources"]
     tasks = []
     for number in (1, 2, 3):
         for chunk in chunks:

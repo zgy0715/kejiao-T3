@@ -31,8 +31,9 @@ def register(commands):
             inputs = p.add_mutually_exclusive_group()
             inputs.add_argument("--bundle", type=Path)
             inputs.add_argument("--scope", type=Path, help="Reviewed learning or experiment selection")
-            if action == "revalidate":
-                inputs.add_argument("--inputs", type=Path, help="Local trial bundle and original offset mappings")
+            inputs.add_argument("--inputs", type=Path, help="Local trial bundle and original offset mappings")
+            if action != "revalidate":
+                p.add_argument("--structured-report", type=Path, help="Verified audit-structure JSON for graph-6")
             p.add_argument("--root", type=Path, default=ROOT.parent)
             p.add_argument("--plan", type=Path)
             p.add_argument("--config", type=Path, required=action != "estimate")
@@ -99,6 +100,9 @@ def verify_graph(graph):
             or snap["snapshot_id"] != stable_id("snapshot", snap["course_id"], [source, content])):
         raise ValueError("invalid graph snapshot or checksum")
     verify_mapping(graph)
+    if snap["policy_version"] == "source-2" or "structured_input" in graph["audit"]:
+        from .structured_verify import verify_structured_graph
+        verify_structured_graph(graph)
     return snap
 
 
@@ -131,6 +135,7 @@ def export(data, graphs):
 
 def dispatch(args, data):
     try:
+        structured = None
         if args.action == "verify":
             print(json.dumps(verify(args.path), ensure_ascii=False))
             return 0
@@ -155,10 +160,21 @@ def dispatch(args, data):
                 bundle, offsets = (read(args.bundle), None) if args.bundle else prepared(data)
                 if any(r.get("record_type") == "Scope" and r.get("purpose") != "trial" for r in bundle):
                     raise ValueError("use --scope for a reviewed selection")
+            if getattr(args, "structured_report", None):
+                from .structured import prepare_structured_input
+                if cfg.prompt_version != "graph-6":
+                    raise ValueError("--structured-report requires graph-6")
+                structured = prepare_structured_input(bundle, offsets, read(args.structured_report), args.root)
             if args.action == "estimate":
-                plan = extraction_plan(bundle, cfg, offsets)
+                plan = extraction_plan(bundle, cfg, offsets, structured=structured)
                 result = estimate(plan, read(args.workload) if args.workload else None)
                 result.update(purpose=plan.metadata.get("purpose", "trial"), scope_id=plan.metadata["scope_id"])
+                if structured is not None:
+                    result.update(structured_hash=structured["manifest_hash"],
+                                  structured_chunks=len(structured["chunks"]),
+                                  structured_objects=sum(len(e["objects"]) for e in structured["chunks"].values()),
+                                  structured_ranges=sum(u["kind"] == "complete_range" for e in structured["chunks"].values()
+                                                        for u in e["units"].values()))
                 print(json.dumps(result, indent=2))
                 return 0
             if args.action == "revalidate":
@@ -176,7 +192,7 @@ def dispatch(args, data):
 
         result = build(bundle, cfg, lexicon, data, send, offsets=offsets, limit=limit,
                        request_id=getattr(args, "request_id", None), progress=progress,
-                       relation_prompt=getattr(args, "relation_prompt", "original"))
+                       relation_prompt=getattr(args, "relation_prompt", "original"), structured=structured)
         if result["graphs"]:
             result["graphs"] = export(data, result["graphs"])
         print(json.dumps(result, ensure_ascii=False, indent=2))

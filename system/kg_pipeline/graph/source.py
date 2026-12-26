@@ -6,7 +6,7 @@ import re
 from ..contracts import stable_id, relation_key
 from ..llm.plan import digest
 from ..preparation.segments import trace
-from .extraction import COURSE_MAPPING_VERSIONS, locate
+from .extraction import COURSE_MAPPING_VERSIONS, Citation, locate
 from .names import candidates, freeze, normalize
 
 
@@ -15,7 +15,7 @@ def by_run(rows):
 
 
 class Source:
-    def __init__(self, source, bundle, plan, offsets, responses, credentials):
+    def __init__(self, source, bundle, plan, offsets, responses, credentials, *, structured=None):
         self.source = source
         self.course = plan.metadata["course_id"]
         self.prompt_version = plan.config.prompt_version
@@ -35,6 +35,11 @@ class Source:
         self.items = {}
         self.edges = []
         self.audit = dict(items=[], edges=self.edges, excluded=[], stages={}, judgments={}, naming={})
+        self.structured_entries = {}
+        if self.prompt_version == "graph-6":
+            self.structured_entries = {cid: structured["chunks"][cid] for cid in self.chunks}
+            self.audit["structured_input"] = dict(policy=structured["policy"], chunks=self.structured_entries,
+                sources=structured["sources"], manifest_hash=structured["manifest_hash"], plan_metadata=plan.metadata)
         if source == "sub":
             selected = set(next(r["segment_ids"] for r in bundle if r["record_type"] == "Scope"))
             lectures = {}
@@ -59,7 +64,7 @@ class Source:
 
     def collect(self, task, offsets, result):
         chunk = self.chunks[task.chunk_id]
-        if self.prompt_version == "graph-5":
+        if self.prompt_version in {"graph-5", "graph-6"}:
             self.audit.setdefault("candidate_rejections", []).extend(
                 dict(r, request_id=task.request_id, chunk_id=task.chunk_id, round=task.number)
                 for r in result.candidate_rejections)
@@ -86,11 +91,24 @@ class Source:
             self.audit["items"].append(dict(mention_id=mid, role=item.role, implicit=item.implicit, run_id=task.run_id,
                 clean_name=item.name, evidence_id=proof["evidence_id"], details=[
                     dict(kind=d.kind, evidence_id=citation(d)["evidence_id"]) for d in item.details]))
+            if self.prompt_version == "graph-6":
+                details = []
+                for detail in item.typed_details:
+                    literal = detail["literal"]
+                    details.append(dict(kind=detail["kind"], status="pending_review",
+                        evidence_id=citation(Citation.model_validate(literal))["evidence_id"] if literal else None,
+                        object_refs=detail["object_refs"], selected_units=detail["selected_units"]))
+                self.audit["items"][-1].update(chunk_id=task.chunk_id, original_role=item.original_role,
+                    diagnostics=item.diagnostics, object_refs=item.object_refs, selected_units=item.selected_units,
+                    typed_details=details, missing=item.missing)
             local.append(mid)
         for edge in result.relations:
             row = dict(head=local[edge.head], tail=local[edge.tail], type=edge.type,
                        basis=edge.basis, condition=edge.condition.strip(), run_id=task.run_id,
                        evidence_id=citation(edge)["evidence_id"])
+            if self.prompt_version == "graph-6":
+                row.update(chunk_id=task.chunk_id, object_refs=edge.object_refs,
+                           selected_units=edge.selected_units)
             if self.prompt_version in COURSE_MAPPING_VERSIONS and edge.type == "contains":
                 child = re.escape(result.items[edge.head].name)
                 parent = re.escape(result.items[edge.tail].name)
@@ -102,8 +120,14 @@ class Source:
                     row["direction_basis"] = "explicit_subclass_phrase"
             self.edges.append(row)
 
-    def review(self, target, refs):
-        return dict(target=target, evidence={key: self.evidence[key]["quote"] for key in sorted(set(refs))})
+    def review(self, target, refs, rows=()):
+        result = dict(target=target, evidence={key: self.evidence[key]["quote"] for key in sorted(set(refs))})
+        if self.prompt_version == "graph-6":
+            from .structured import stable_object_context
+            context = stable_object_context(rows, self.structured_entries)
+            if context:
+                result["structured_evidence"] = context
+        return result
 
     def prepare_names(self, lexicon):
         resolved = []
@@ -181,6 +205,8 @@ class Source:
         self.audit["stages"]["raw"] = sorted(self.relations)
         self.groups = {}
         stable = []
+        if self.prompt_version == "graph-6":
+            self.audit["condition_stability"] = {}
         for key, edges in sorted(self.relations.items()):
             if len(by_run(edges)) < 2:
                 self.audit["excluded"].append(dict(key=key, reason="unstable"))
@@ -188,7 +214,17 @@ class Source:
             stable.append(key)
             for condition in sorted({e["condition"] for e in edges}):
                 target = stable_id("group", self.course, [self.source, key, condition])
-                self.groups[target] = (key, condition, [e for e in edges if e["condition"] == condition])
+                rows = [e for e in edges if e["condition"] == condition]
+                if self.prompt_version == "graph-6":
+                    stable_condition = len(by_run(rows)) >= 2
+                    self.audit["condition_stability"][target] = dict(key=list(key), condition=condition,
+                        runs=by_run(rows), state="stable" if stable_condition else "unstable")
+                    if not stable_condition:
+                        audit_row = dict(target=target, key=list(key), condition=condition,
+                                         reason="unstable_condition", runs=by_run(rows))
+                        self.audit["excluded"].append(audit_row)
+                        continue
+                self.groups[target] = (key, condition, rows)
         # Invalid locations never pass the extraction checkpoint.
         self.audit["stages"].update(stable=stable, located=stable)
         explanations = {}
@@ -196,8 +232,8 @@ class Source:
             if len(by_run(rows)) >= 2:
                 naming = [self.audit["naming"][r["mention_id"]] for r in rows if r["implicit"]]
                 explanations[cid] = self.review(dict(names=self.names[cid], naming=naming),
-                                                [r["evidence_id"] for r in rows])
+                                                [r["evidence_id"] for r in rows], rows)
         relations = {target: self.review(dict(head=self.names[h], type=kind, tail=self.names[t],
-                                              condition=condition), [r["evidence_id"] for r in rows])
+                                              condition=condition), [r["evidence_id"] for r in rows], rows)
                      for target, ((h, kind, t), condition, rows) in self.groups.items()}
         return {"explanation": explanations, "relation": relations}

@@ -1,0 +1,291 @@
+"""Freeze graph-6 input units and typed object receipts against original materials."""
+
+from hashlib import sha256
+from collections import defaultdict
+from pathlib import Path
+from typing import Annotated, Literal
+
+from pydantic import Field, model_validator
+
+from ..contracts.base import Hash, Model, Text, ref
+from ..llm.plan import digest
+from ..preparation.inventory import digest as file_hash
+from ..preparation.segments import trace
+from ..preparation.structured.audit import _verify_subtitles
+from ..preparation.structured.slides import read_structured_slides
+from ..teaching.segments import inspect_excerpt
+
+POLICY = "graph-6-input-1"
+PROOF_POLICY = "structured-proof-1"
+
+
+class ObjectLocation(Model):
+    part: Text
+    page_no: Annotated[int, Field(ge=1)]
+    xml_path: list[Annotated[int, Field(ge=0)]]
+    xml_sha256: Hash
+
+
+class ObjectProof(Model):
+    schema_version: Literal["structured-proof-1"]
+    course_id: Text
+    asset_id: ref("asset")
+    chunk_id: ref("chunk")
+    source_sha256: Hash
+    object_id: Hash
+    locator: ObjectLocation
+    kind: Literal["formula", "table", "code", "connector", "chart", "formatted_text"]
+    representation: dict
+    representation_hash: Hash
+
+    @model_validator(mode="after")
+    def check_identity(self):
+        expected = sha256(f"{self.source_sha256}|{self.locator.part}|{self.locator.xml_path}".encode()).hexdigest()
+        if (self.object_id != expected or digest(self.representation) != self.representation_hash
+                or any(v.split(":")[1] != self.course_id for v in (self.asset_id, self.chunk_id))):
+            raise ValueError("structured proof identity differs")
+        return self
+
+
+def _representation(obj, page_objects):
+    kind = obj["kind"]
+    if obj["status"] != "parsed":
+        return None
+    if kind == "formula":
+        return kind, {"latex": obj["latex"], "raw_math_text": obj["raw_math_text"]}
+    if kind == "table":
+        return kind, {"rows": [{ "cells": [dict(text=c["text"], locator=c["locator"],
+                                grid_span=c["grid_span"], row_span=c["row_span"],
+                                horizontal_merge=c["horizontal_merge"], vertical_merge=c["vertical_merge"])
+                                for c in row]} for row in obj["rows"]]}
+    if kind == "code":
+        return kind, {"text": obj["text"], "language_hint": obj["language_hint"]}
+    if kind == "connector":
+        data = {key: obj[key] for key in ("start_connection", "end_connection", "start_arrow", "end_arrow")}
+        for end in ("start", "end"):
+            sid = obj[end + "_connection"]["shape_id"]
+            matches = [p for p in page_objects if p["kind"] in ("shape", "code", "image", "group", "frame")
+                       and p.get("shape_id") == sid]
+            if len(matches) == 1:
+                shape = matches[0]
+                data[end + "_endpoint"] = dict(object_id=shape["object_id"], text=shape.get("text"),
+                                               locator=shape["locator"])
+        return kind, data
+    if kind == "chart":
+        return kind, {"series": obj["series"]}
+    if kind == "paragraph" and obj["formatted"] != obj["text"]:
+        return "formatted_text", {"text": obj["text"], "formatted": obj["formatted"]}
+    return None
+
+
+def _proof(chunk, asset, obj, page_objects):
+    result = _representation(obj, page_objects)
+    if result is None:
+        return None
+    kind, representation = result
+    data = dict(schema_version=PROOF_POLICY, course_id=chunk["course_id"], asset_id=asset["asset_id"],
+                chunk_id=chunk["chunk_id"], source_sha256=asset["content_hash"], object_id=obj["object_id"],
+                locator=obj["locator"], kind=kind, representation=representation,
+                representation_hash=digest(representation))
+    return ObjectProof.model_validate(data).model_dump()
+
+
+def _verify_source(asset, report, root):
+    if (report["status"] != "parsed" or report["course_id"] != asset["course_id"]
+            or report["asset_id"] != asset["asset_id"] or report["source_sha256"] != asset["content_hash"]
+            or report["file"] != Path(asset["local_path"]).as_posix()):
+        raise ValueError("structured report does not match source asset")
+    path = (root / report["file"]).resolve()
+    if not path.is_relative_to(root) or file_hash(path) != asset["content_hash"]:
+        raise ValueError("structured source original differs")
+    data = report["data"]
+    if asset["asset_kind"] == "ppt":
+        fresh = read_structured_slides(path)
+        if fresh != data:
+            raise ValueError("structured slide report differs from original")
+        return {p["page_no"]: p for p in fresh["pages"]}
+    _verify_subtitles(path, data)
+    return data
+
+
+def _text_units(chunk, offsets, subtitle=None):
+    from .extraction import boundaries
+
+    text = chunk["text"]
+    points = boundaries(text)
+    units = {f"T{i}": dict(kind="text", start=a, end=b)
+             for i, (a, b) in enumerate(zip(points, points[1:]), 1)}
+    groups = set()
+    if chunk["source_kind"] == "ppt":
+        # Try short introductions and adjacent titles. The checker only proposes an exact
+        # range in this original chunk, and never assigns it to an extraction round.
+        if len(chunk["source_spans"]) == 1:
+            origin = chunk["source_spans"][0]
+            if origin["original_text"] == text:
+                for i, start in enumerate(points[:-1]):
+                    if not text[start:].strip():
+                        continue
+                    for stop in points[i + 1:i + 4]:
+                        if not text[start:stop].strip():
+                            continue
+                        proof = trace(chunk, offsets, start, stop)
+                        diagnosis = inspect_excerpt(chunk, proof)
+                        candidate = diagnosis["candidate"]
+                        if candidate:
+                            span, = candidate["original_spans"]
+                            a, b = span["start"] - origin["start"], span["end"] - origin["start"]
+                            if 0 <= a < b <= len(text) and text[a:b] == candidate["quote"]:
+                                groups.add((a, b))
+    else:
+        by_entry = {}
+        for span, (a, b) in zip(chunk["source_spans"], offsets["offsets"], strict=True):
+            by_entry.setdefault(span["entry_id"], []).append((span, a, b))
+        originals = {r["entry_id"]: r for r in subtitle["entries"]}
+        for group in subtitle["groups"]:
+            ids = group["entry_ids"]
+            if len(ids) < 2 or not all(i in by_entry for i in ids):
+                continue
+            pieces = [p for i in ids for p in by_entry[i]]
+            if len({tuple(group["chapter_ids"]), tuple(chunk["chapter_ids"])}) != 1:
+                continue
+            if any(parts[0][0]["start"] != 0 or parts[-1][0]["end"] != len(originals[i]["text"])
+                   or any(x[0]["end"] != y[0]["start"] for x, y in zip(parts, parts[1:]))
+                   for i in ids for parts in [by_entry[i]]):
+                continue
+            if all(x[2] == y[1] for x, y in zip(pieces, pieces[1:])):
+                groups.add((pieces[0][1], pieces[-1][2]))
+    for i, (a, b) in enumerate(sorted(groups), 1):
+        units[f"D{i}"] = dict(kind="complete_range", start=a, end=b)
+    return units
+
+
+def prepare_structured_input(bundle, offsets, report, root):
+    """Verify the selected original assets and freeze source-local structured units."""
+    from .extraction import identity_offsets
+
+    if report.get("policy") != "structured-1":
+        raise ValueError("expected structured-1 report")
+    root = Path(root).resolve()
+    assets = {r["asset_id"]: r for r in bundle if r["record_type"] == "Asset"}
+    entries, verified = {}, {}
+    reports = {f["asset_id"]: f for f in report["files"] if f.get("asset_id")}
+    for chunk in (c for c in bundle if c["record_type"] == "Chunk"):
+        cid, aid = chunk["chunk_id"], chunk["asset_id"]
+        asset = assets[aid]
+        if aid not in verified:
+            if aid not in reports:
+                raise ValueError("source absent from structured report")
+            verified[aid] = _verify_source(asset, reports[aid], root)
+        mapping = offsets[cid] if offsets is not None else identity_offsets(chunk)
+        trace(chunk, mapping, 0, len(chunk["text"]))
+        src = verified[aid]
+        proofs = {}
+        if chunk["source_kind"] == "ppt":
+            for span in chunk["source_spans"]:
+                page = src[span["page_no"]]
+                if page["legacy_text"][span["start"]:span["end"]] != span["original_text"]:
+                    raise ValueError("structured page excerpt differs from original input")
+                # Whole-page literal coverage is a conservative object inclusion rule.
+                # Partial page chunks retain their text; they cannot borrow unselected objects.
+                if span["start"] == 0 and span["end"] == len(page["legacy_text"]):
+                    for obj in page["objects"]:
+                        proof = _proof(chunk, asset, obj, page["objects"])
+                        if proof:
+                            proofs[f"O{len(proofs)+1}"] = proof
+        else:
+            raw = {r["entry_id"]: r for r in src["entries"]}
+            for span in chunk["source_spans"]:
+                row = raw[span["entry_id"]]
+                if (row["text"][span["start"]:span["end"]] != span["original_text"]
+                        or row["start_ms"] != span["start_ms"] or row["end_ms"] != span["end_ms"]):
+                    raise ValueError("structured subtitle excerpt differs from original input")
+        entries[cid] = dict(chunk_id=cid, asset_id=aid, course_id=chunk["course_id"],
+                            source=chunk["source_kind"], source_sha256=asset["content_hash"],
+                            text_hash=sha256(chunk["text"].encode()).hexdigest(),
+                            offsets_hash=digest(mapping), offsets=mapping,
+                            units=_text_units(chunk, mapping, src if chunk["source_kind"]=="sub" else None),
+                            objects=proofs)
+    return seal(entries)
+
+
+def seal(entries):
+    sources = {s: digest({cid: e for cid, e in entries.items() if e["source"] == s})
+               for s in sorted({e["source"] for e in entries.values()})}
+    return dict(policy=POLICY, chunks=entries, sources=sources,
+                manifest_hash=digest([POLICY, sources]))
+
+
+def validate_entry(entry, chunk, asset, mapping=None):
+    cid = chunk["chunk_id"]
+    if (entry["chunk_id"] != cid or entry["asset_id"] != chunk["asset_id"]
+            or entry["course_id"] != chunk["course_id"] or entry["source"] != chunk["source_kind"]
+            or entry["source_sha256"] != asset["content_hash"]
+            or entry["text_hash"] != sha256(chunk["text"].encode()).hexdigest()
+            or entry["offsets_hash"] != digest(entry["offsets"])
+            or mapping is not None and entry["offsets_hash"] != digest(mapping)):
+        raise ValueError("structured input chunk differs")
+    trace(chunk, entry["offsets"], 0, len(chunk["text"]))
+    pages = {s["page_no"] for s in chunk["source_spans"] if "page_no" in s}
+    intervals = []
+    for key, unit in entry["units"].items():
+        a, b = unit["start"], unit["end"]
+        if type(a) is not int or type(b) is not int or not 0 <= a < b <= len(chunk["text"]):
+            raise ValueError("invalid structured text unit")
+        if unit["kind"] == "text" and key.startswith("T"):
+            intervals.append((a, b))
+        elif not (unit["kind"] == "complete_range" and key.startswith("D")):
+            raise ValueError("invalid structured unit kind")
+    cursor = 0
+    for a, b in sorted(intervals):
+        if a != cursor:
+            raise ValueError("text units do not exactly cover chunk")
+        cursor = b
+    if cursor != len(chunk["text"]):
+        raise ValueError("text units do not exactly cover chunk")
+    for key, raw in entry["objects"].items():
+        obj = ObjectProof.model_validate(raw)
+        if (not key.startswith("O") or obj.chunk_id != cid or obj.asset_id != chunk["asset_id"]
+                or obj.course_id != chunk["course_id"] or obj.locator.page_no not in pages
+                or obj.source_sha256 != asset["content_hash"] or chunk["source_kind"] != "ppt"):
+            raise ValueError("structured object outside chunk")
+
+
+def validate_input(bundle, offsets, prepared):
+    expected = seal(prepared["chunks"])
+    if expected != prepared:
+        raise ValueError("structured manifest changed")
+    assets = {r["asset_id"]: r for r in bundle if r["record_type"] == "Asset"}
+    chunks = {c["chunk_id"]: c for c in bundle if c["record_type"] == "Chunk"}
+    if set(chunks) != set(prepared["chunks"]):
+        raise ValueError("structured manifest covers a different chunk set")
+    for cid, chunk in chunks.items():
+        validate_entry(prepared["chunks"][cid], chunk, assets[chunk["asset_id"]], offsets[cid])
+
+
+def render(chunk, entry):
+    import json
+
+    text = chunk["text"]
+    return json.dumps(dict(units=[dict(id=i, kind=u["kind"], text=text[u["start"]:u["end"]])
+                                 for i, u in entry["units"].items()],
+                           objects=[dict(id=i, kind=o["kind"], representation=o["representation"])
+                                    for i, o in entry["objects"].items()]),
+                      ensure_ascii=False, separators=(",", ":"))
+
+
+def stable_object_context(rows, entries):
+    """Only objects selected with the same literal proof in two distinct runs are sent to judges."""
+    by_proof, receipts = defaultdict(set), {}
+    for row in rows:
+        for ref in row["object_refs"]:
+            proof = entries[row["chunk_id"]]["objects"][ref]
+            key = (row["evidence_id"], proof["object_id"])
+            by_proof[key].add(row["run_id"])
+            first = receipts.setdefault(key, proof)
+            if first["representation_hash"] != proof["representation_hash"]:
+                raise ValueError("structured object representation changed across selections")
+    context = defaultdict(list)
+    for key, rounds in sorted(by_proof.items()):
+        if len(rounds) >= 2:
+            context[key[0]].append(receipts[key])
+    return dict(context)

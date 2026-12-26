@@ -44,9 +44,17 @@ def project(src, report, chapter, round_no, surface):
     def eligible(rows):
         return len({r["run_id"] for r in rows}) >= threshold
 
+    strict = src.snap["policy_version"] == "source-2"
+
     def obj(target, rows):
-        return dict(target=target, evidence={r["evidence_id"]: src.evidence[r["evidence_id"]]["quote"]
-                                             for r in rows})
+        result = dict(target=target, evidence={r["evidence_id"]: src.evidence[r["evidence_id"]]["quote"]
+                                               for r in rows})
+        if strict:
+            from ..graph.structured import stable_object_context
+            context = stable_object_context(rows, src.audit["structured_input"]["chunks"])
+            if context:
+                result["structured_evidence"] = context
+        return result
 
     explanations = {cid: obj(dict(names=sorted(names[cid]), naming=[
         src.audit["naming"][r["mention_id"]] for r in rows if r["implicit"]]), rows)
@@ -58,9 +66,12 @@ def project(src, report, chapter, round_no, surface):
         h, kind, t = key
         for condition in sorted({r["condition"] for r in rows}):
             target = stable_id("group", course, [src.kind, key, condition])
-            groups[target] = key
+            condition_rows = [r for r in rows if r["condition"] == condition]
+            if strict and not eligible(condition_rows):
+                continue
+            groups[target] = (key, condition_rows)
             relations[target] = obj(dict(head=sorted(names[h]), type=kind, tail=sorted(names[t]),
-                                         condition=condition), [r for r in rows if r["condition"] == condition])
+                                         condition=condition), condition_rows)
     return dict(explanation=explanations, relation=relations), groups, explain, threshold
 
 
@@ -112,7 +123,10 @@ def recount(*graphs, data, config, chapter=None, round_no=None, surface=False, s
                     continue
                 target = d["target_id"]
                 if stage == "relation":
-                    keys.add(groups[target])
+                    key, condition_rows = groups[target]
+                    if src.snap["policy_version"] != "source-2" or len({
+                            r["run_id"] for r in condition_rows if r["evidence_id"] in refs}) >= threshold:
+                        keys.add(key)
                 elif len({r["run_id"] for r in explain[target] if r["evidence_id"] in refs}) >= threshold:
                     knowledge.add(target)
         vertices = knowledge | {n for h, _, t in keys for n in (h, t)}

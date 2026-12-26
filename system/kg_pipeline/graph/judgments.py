@@ -12,6 +12,7 @@ from ..llm.plan import GUARD, Plan, Task, digest
 from .extraction import COURSE_MAPPING_VERSIONS, NUMBERED_VERSIONS, RULES
 
 POLICY = "source-1"
+STRUCTURED_POLICY = "source-2"
 TASKS = {
     "synonym": "核对两个名称在各自原句中是否同义且粒度相同。上下位不同义。输出 same、different 或 uncertain。同义必须引用双方。",
     "explanation": "判断原句是否独立讲清指定概念是什么、怎么做或为何成立。仅提名、属性、孤立步骤或对象不明均不足。核对必要条件和归名依据。",
@@ -51,7 +52,12 @@ def short_input(data, refs):
     target = data["target"]
     if "pair" in target:
         target = dict(target, pair=[dict(x, evidence_id=keys[x["evidence_id"]]) for x in target["pair"]])
-    return dict(target=target, evidence={k:data["evidence"][v] for k,v in aliases.items()}), aliases
+    body = dict(target=target, evidence={k:data["evidence"][v] for k,v in aliases.items()})
+    if "structured_evidence" in data:
+        body["structured_evidence"] = {keys[eid]: [
+            {k: proof[k] for k in ("kind", "object_id", "representation")} for proof in proofs]
+            for eid, proofs in data["structured_evidence"].items()}
+    return body, aliases
 
 
 def judgments(base, source, stage, objects, version, *, relation_prompt="original"):
@@ -98,10 +104,14 @@ def judgment_plan(cfg, context, source, stage, objects, version, *, relation_pro
         prompt += "同一门课程的名称可能来自课件或字幕。只依据两段原句判断名称身份，不能把两个不同粒度的概念合并。"
     if stage != "synonym":
         prompt += "判定为 support、contradict 或 insufficient。只列真正支持该判定的原句编号，排除无关引文。"
+    if cfg.prompt_version == "graph-6" and stage != "synonym":
+        prompt += ("structured_evidence 是原句编号关联的同源对象表示。"
+                   "核对原句与对象的共同依据，不能将对象中的代码变量或物理连线自行当成概念关系。"
+                   "保留原句所限定的条件，不能省略或自行增加。")
     prompt += '只输出 JSON {"verdict":"标签","reason":"简短依据","evidence_ids":["所给原句ID"]}。'
     metadata = dict(context, source_kind=source, stage=stage, version=version,
                     prompt_hash=hashlib.sha256(prompt.encode()).hexdigest(),
-                    policy_version=POLICY, objects=objects)
+                    policy_version=STRUCTURED_POLICY if cfg.prompt_version == "graph-6" else POLICY, objects=objects)
     common = {k: metadata[k] for k in ("course_id", "scope_id", "experiment_id", "group_no",
                                        "prompt_hash", "config_hash", "model", "policy_version")}
     tasks = []
@@ -151,6 +161,6 @@ def decide(plan, root):
         decisions.append(dict(record_type="Decision", schema_version="1.0", course_id=meta["course_id"],
             decision_id=first.decision_id, stage=first.stage, scope_id=meta["scope_id"],
             target_id=first.chunk_id, input_refs=sorted(data["evidence"]), evidence_hash=digest(data),
-            policy_version=POLICY, request_ids=[t.request_id for t in group], votes=votes,
+            policy_version=meta["policy_version"], request_ids=[t.request_id for t in group], votes=votes,
             verdict=verdict, reason=", ".join(labels) if verdict else "missing votes"))
     return decisions

@@ -71,6 +71,8 @@ assert key == ("concept:ds:a", "contrasts", "concept:ds:b")
 
 ## 学习内容的现行约束与设计缺口
 
+Phase 7.5.3A 的 graph-6 在分源快照审计中增加独立版本 `structured-proof-1` 对象凭据，绑定原件摘要、对象路径、片段范围及解析内容摘要，配合原文 Evidence 1.0 使用。对象派生内容、待核细节及限定条件轮次各自保留来源和状态。现行 22 类记录及生成的 1.0 JSON Schema 继续适用；[结构化接入与回放规则](STRUCTURED_EXTRACTION.md)说明新增审计字段及正式成图条件。
+
 [记录定义](../kg_pipeline/contracts/learning.py)和[跨记录检查](../kg_pipeline/contracts/bundle.py)描述可接受的数据。[现有发布器](../kg_pipeline/portal/cards.py)只生成原文块。读取旧发布时保留其原有类型和版本。
 
 | 对象 | 1.0 可表示或检查 | 后续发布前还需验证 |

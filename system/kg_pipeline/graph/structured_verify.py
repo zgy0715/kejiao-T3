@@ -1,0 +1,206 @@
+"""Recompute source-2 admissibility from the frozen input and recorded selections."""
+
+from collections import defaultdict
+
+from ..contracts import relation_key, stable_id
+from ..llm.engine import ProviderError
+from ..llm.plan import digest
+from ..preparation.segments import trace
+from .extraction import Citation, locate
+from .snapshot import supported
+from .structured import POLICY, stable_object_context, validate_entry
+from .structured_reply import _selection, inspect_role
+
+
+def _rounds(rows):
+    return sorted({r["run_id"] for r in rows})
+
+
+def _verify(graph):
+    records, audit = graph["records"], graph["audit"]
+    snap = records[-1]
+    course, source = snap["course_id"], snap["source_kind"]
+
+    def index(kind, key):
+        return {r[key]: r for r in records if r["record_type"] == kind}
+
+    chunks = index("Chunk", "chunk_id")
+    assets = index("Asset", "asset_id")
+    evidence = index("Evidence", "evidence_id")
+    mentions = index("Mention", "mention_id")
+    runs = index("Run", "run_id")
+    receipt = audit["structured_input"]
+    metadata, entries = receipt["plan_metadata"], receipt["chunks"]
+    if (snap["policy_version"] != "source-2" or receipt["policy"] != POLICY
+            or set(entries) != set(chunks) or digest(entries) != receipt["sources"][source]
+            or digest([POLICY, receipt["sources"]]) != receipt["manifest_hash"]
+            or receipt["manifest_hash"] != metadata["structured_hash"]
+            or receipt["sources"] != metadata["structured_sources"]
+            or any(snap[k] != metadata[k] for k in ("scope_id", "dataset_version", "prompt_hash", "config_hash", "model"))):
+        raise ValueError("structured snapshot input manifest mismatch")
+    for cid, chunk in chunks.items():
+        validate_entry(entries[cid], chunk, assets[chunk["asset_id"]])
+    if ({r["replicate_no"] for r in runs.values()} != {1, 2, 3} or len(runs) != 3
+            or any(r["run_id"] != stable_id("run", course, metadata | {
+                "source_kind": source, "replicate_no": r["replicate_no"]}) or r["status"] != "complete"
+                   for r in runs.values())):
+        raise ValueError("structured extraction run identity mismatch")
+    requests = [r for r in records if r["record_type"] == "Request" and r["stage"] == "extraction"]
+    if (len(requests) != 3 * len(chunks)
+            or {(r["run_id"], r["object_key"]) for r in requests} != {(u, c) for u in runs for c in chunks}
+            or any(r["status"] != "complete" or r["vote_no"] != runs[r["run_id"]]["replicate_no"]
+                   or r["request_id"] != stable_id("request", course,
+                         [r["run_id"], r["object_key"], "extraction", r["input_hash"]]) for r in requests)):
+        raise ValueError("structured extraction receipts incomplete")
+
+    def prove(row, literal=True):
+        entry = entries[row["chunk_id"]]
+        text, objects = _selection(chunks[row["chunk_id"]], entry["offsets"], entry,
+                                   row["selected_units"], literal=literal)
+        if row["object_refs"] != objects:
+            raise ValueError("structured object selection mismatch")
+        if text is None:
+            if row["evidence_id"] is not None:
+                raise ValueError("object-only candidate has a literal proof")
+            return None, None
+        proof = locate(chunks[row["chunk_id"]], entry["offsets"], Citation.model_validate(text))
+        stored = evidence[row["evidence_id"]]
+        if any(proof[k] != stored[k] for k in ("quote", "asset_id", "original_spans")):
+            raise ValueError("structured literal evidence mismatch")
+        return text, proof
+
+    explained, grouped, names_by_cid = defaultdict(list), defaultdict(list), defaultdict(set)
+    if len(audit["items"]) != len(mentions) or {o["mention_id"] for o in audit["items"]} != set(mentions):
+        raise ValueError("structured mention receipts incomplete")
+    for row in audit["items"]:
+        mention = mentions[row["mention_id"]]
+        text, proof = prove(row)
+        if (row["run_id"] != mention["run_id"] or row["chunk_id"] != mention["chunk_id"]
+                or row["clean_name"] not in text["quote"] or proof["quote"] != mention["context"]):
+            raise ValueError("structured mention differs")
+        start = text["start"] + text["quote"].index(row["clean_name"])
+        own = trace(chunks[row["chunk_id"]], entries[row["chunk_id"]]["offsets"],
+                    start, start + len(row["clean_name"]))
+        if own["quote"] != mention["raw_name"] or own["original_spans"] != mention["spans"]:
+            raise ValueError("structured mention name position differs")
+        role, diagnostic = inspect_role(chunks[row["chunk_id"]], proof, entries[row["chunk_id"]],
+                                         row["original_role"], row["object_refs"])
+        if role != row["role"] or diagnostic != row["diagnostics"]:
+            raise ValueError("structured explanation diagnostic differs")
+        for detail in row["typed_details"]:
+            selected, _ = prove(dict(detail, chunk_id=row["chunk_id"]), literal=False)
+            if (detail["status"] != "pending_review" or not set(detail["object_refs"]) <= set(row["object_refs"])
+                    or selected and (selected["start"] < text["start"] or
+                    selected["start"] + len(selected["quote"]) > text["start"]+len(text["quote"]))):
+                raise ValueError("structured detail exceeds parent selection")
+        cid = mention["concept_id"]
+        if cid:
+            names_by_cid[cid].add(audit["naming"].get(row["mention_id"], {}).get("term", row["clean_name"]))
+        if cid and role == "explained":
+            explained[cid].append(row)
+
+    for row in audit["edges"]:
+        text, _ = prove(row)
+        head, tail = mentions[row["head"]], mentions[row["tail"]]
+        if (any(m["run_id"] != row["run_id"] or m["chunk_id"] != row["chunk_id"] for m in (head, tail))
+                or row["condition"] and row["condition"] not in text["quote"]):
+            raise ValueError("structured relation selection differs")
+        h, t = head["concept_id"], tail["concept_id"]
+        if h and t and h != t:
+            grouped[relation_key(h, row["type"], t)].append(row)
+
+    expected_explanations = {cid: rows for cid, rows in explained.items() if len(_rounds(rows)) >= 2}
+    condition_receipts, stable_groups = {}, {}
+    for key, edges in sorted(grouped.items()):
+        if len(_rounds(edges)) < 2:
+            continue
+        for condition in sorted({e["condition"] for e in edges}):
+            target = stable_id("group", course, [source, key, condition])
+            rows = [e for e in edges if e["condition"] == condition]
+            stable = len(_rounds(rows)) >= 2
+            condition_receipts[target] = dict(key=list(key), condition=condition, runs=_rounds(rows),
+                                              state="stable" if stable else "unstable")
+            if stable:
+                stable_groups[target] = rows
+    decisions = {(d["stage"], d["target_id"]): d for d in records if
+                 d["record_type"] == "Decision" and d["stage"] in {"explanation", "relation"}}
+    expected = {"explanation": expected_explanations, "relation": stable_groups}
+    if set(decisions) != {(stage, target) for stage, groups in expected.items() for target in groups}:
+        raise ValueError("structured stable targets differ from judgments")
+    accepted_explanations, accepted_relations = {}, defaultdict(list)
+    for (stage, target), d in decisions.items():
+        rows = expected[stage][target]
+        obj = audit["judgments"][stage]["inputs"][target]
+        refs = {row["evidence_id"] for row in rows}
+        labels = [v["verdict"] for v in d["votes"]]
+        verdict = "conflict" if "contradict" in labels else "support" if labels.count("support") >= 2 else "insufficient"
+        if (d["policy_version"] != "source-2" or len(labels) != 3
+                or set(labels) - {"support", "contradict", "insufficient"} or verdict != d["verdict"]
+                or digest(obj) != d["evidence_hash"] or set(d["input_refs"]) != refs
+                or obj["evidence"] != {eid: evidence[eid]["quote"] for eid in refs}
+                or obj.get("structured_evidence", {}) != stable_object_context(rows, entries)
+                or any(not set(v["evidence_ids"]) <= refs or len(set(v["evidence_ids"])) != len(v["evidence_ids"])
+                       or v["verdict"] in ("support", "contradict") and not v["evidence_ids"] for v in d["votes"])):
+            raise ValueError("structured semantic judgment differs")
+        common = supported(d)
+        matched = _rounds([row for row in rows if row["evidence_id"] in common])
+        if stage == "explanation":
+            if set(obj["target"]["names"]) != names_by_cid[target]:
+                raise ValueError("structured explanation identity differs")
+            if common and len(matched) >= 2:
+                accepted_explanations[target] = (common, matched, d["decision_id"])
+        else:
+            condition_row = condition_receipts[target]
+            head, kind, tail = condition_row["key"]
+            if (obj["target"]["condition"] != condition_row["condition"] or obj["target"]["type"] != kind
+                    or set(obj["target"]["head"]) != names_by_cid[head] or set(obj["target"]["tail"]) != names_by_cid[tail]):
+                raise ValueError("structured condition judgment target differs")
+            if not common:
+                condition_row["state"] = d["verdict"] if d["verdict"] != "support" else "no_consensus_quote"
+            else:
+                condition_row["consensus_runs"] = matched
+                condition_row["state"] = "confirmed" if len(matched) >= 2 else "insufficient_condition_runs"
+                if len(matched) >= 2:
+                    accepted_relations[tuple(condition_row["key"])].append((condition_row["condition"], common,
+                                                                            matched, d["decision_id"]))
+    if condition_receipts != audit["condition_stability"]:
+        raise ValueError("structured condition round receipts differ")
+
+    final = {relation_key(r["head_id"], r["type"], r["tail_id"]): r for r in records if r["record_type"] == "Relation"}
+    if set(final) != set(accepted_relations):
+        raise ValueError("structured final relation condition set differs")
+    endpoints = defaultdict(list)
+    for key, groups in accepted_relations.items():
+        relation = final[key]
+        if (set(relation["conditions"]) != {g[0] for g in groups if g[0]}
+                or set(relation["evidence_ids"]) != {eid for g in groups for eid in g[1]}
+                or set(relation["decision_ids"]) != {g[3] for g in groups}
+                or set(relation["present_in_runs"]) != {run for g in groups for run in g[2]}):
+            raise ValueError("structured final condition supporting rounds differ")
+        for cid in key[::2]:
+            endpoints[cid].append(relation)
+    nodes = index("SourceConcept", "concept_id")
+    if set(nodes) != set(endpoints) | set(accepted_explanations):
+        raise ValueError("structured final concept set differs")
+    for cid, node in nodes.items():
+        expected_endpoint = {run for rel in endpoints[cid] for run in rel["present_in_runs"]}
+        if set(node["endpoint_runs"]) != expected_endpoint:
+            raise ValueError("structured endpoint supporting rounds differ")
+        if cid in accepted_explanations:
+            refs, matched, decision = accepted_explanations[cid]
+            role = "explained"
+            expected_decisions = {decision}
+        else:
+            refs = {eid for rel in endpoints[cid] for eid in rel["evidence_ids"]}
+            matched, role = [], "reference"
+            expected_decisions = {did for rel in endpoints[cid] for did in rel["decision_ids"]}
+        if (node["role"] != role or set(node["explained_runs"]) != set(matched)
+                or set(node["evidence_ids"]) != refs or set(node["decision_ids"]) != expected_decisions):
+            raise ValueError("structured explanation supporting rounds differ")
+
+
+def verify_structured_graph(graph):
+    try:
+        _verify(graph)
+    except (ProviderError, KeyError, IndexError, TypeError) as exc:
+        raise ValueError("invalid structured source receipt") from exc
