@@ -2,6 +2,8 @@
 
 Phase 2 对应 FR01、FR02。所有输出仅供本地开发。prepare 不调用模型，不修改原始文件，不切换学习或研究发布版本。命令只读取本地材料和显式登记的规则。
 
+Phase 7.5.2 已增加独立的 [audit-structure 结构化资料解析与核查](STRUCTURED_PREPARATION.md)。包含数学公式、文档对象、表格、代码、字幕语义阅读区间以及来源定位。两门课程完成真实离线验证，已有 Phase 2 预处理和历史发布保持兼容。
+
 ## 运行
 
 在 system 目录执行下列 PowerShell 命令。首次安装或从旧版升级时先运行 `.\scripts\setup.ps1`。

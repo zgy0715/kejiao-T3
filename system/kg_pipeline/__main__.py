@@ -24,6 +24,9 @@ def main(argv: list[str] | None = None) -> int:
     audit = commands.add_parser("audit-chapter", help="Inspect chapter mappings locally without publishing")
     teaching = commands.add_parser("audit-teaching", help="Inspect explanation evidence in a verified research package offline")
     teaching.add_argument("directory", type=Path)
+    structure = commands.add_parser("audit-structure", help="Inspect structured course materials offline")
+    structure.add_argument("--root", type=Path, required=True)
+    structure.add_argument("--plan", type=Path, required=True)
     materials = commands.add_parser("materials", help="Register a local chapter reader without publishing a graph")
     materials.add_argument("--media", type=Path)
     for command in (audit, materials):
@@ -54,6 +57,13 @@ def main(argv: list[str] | None = None) -> int:
         return print_schema() if args.command == "schema" else check_file(args.file)
 
     try:
+        if args.command == "audit-structure":
+            import json
+            from .preparation.structured.audit import audit_structure
+
+            report = audit_structure(args.root, args.plan)
+            print(json.dumps(report, ensure_ascii=False, separators=(",", ":")))
+            return 1 if report["summary"]["file_status"].get("failed") else 0
         if args.command == "audit-teaching":
             import json
             from .teaching import audit_teaching
