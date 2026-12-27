@@ -181,6 +181,8 @@ def plan_extraction(bundle: list[dict], config: Config, *, render=None, rendered
     if structured_metadata is not None:
         metadata["structured_hash"] = structured_metadata["manifest_hash"]
         metadata["structured_sources"] = structured_metadata["sources"]
+        if "selection_policy" in structured_metadata:
+            metadata["structured_selection_policy"] = structured_metadata["selection_policy"]
     tasks = []
     for number in (1, 2, 3):
         for chunk in chunks:

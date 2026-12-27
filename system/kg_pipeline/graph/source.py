@@ -6,7 +6,7 @@ import re
 from ..contracts import stable_id, relation_key
 from ..llm.plan import digest
 from ..preparation.segments import trace
-from .extraction import COURSE_MAPPING_VERSIONS, STRUCTURED_VERSIONS, Citation, locate
+from .extraction import COURSE_MAPPING_VERSIONS, INDEPENDENT_VERSION, STRUCTURED_VERSIONS, Citation, locate
 from .names import candidates, freeze, normalize
 
 
@@ -80,8 +80,9 @@ class Source:
         local = []
         for i, item in enumerate(result.items):
             proof = citation(item)
-            start = item.start if item.start is not None else chunk["text"].index(item.quote)
-            start += item.quote.index(item.name)
+            name_anchor = item.name_literal if self.prompt_version == INDEPENDENT_VERSION else item
+            start = name_anchor.start if name_anchor.start is not None else chunk["text"].index(name_anchor.quote)
+            start += name_anchor.quote.index(item.name)
             name_span = trace(chunk, offsets, start, start + len(item.name))
             mid = stable_id("mention", self.course, [task.request_id, i, item.name])
             self.items[mid] = self.record("Mention", mention_id=mid, run_id=task.run_id,
@@ -101,6 +102,12 @@ class Source:
                 self.audit["items"][-1].update(chunk_id=task.chunk_id, original_role=item.original_role,
                     diagnostics=item.diagnostics, object_refs=item.object_refs, selected_units=item.selected_units,
                     typed_details=details, missing=item.missing)
+            if self.prompt_version == INDEPENDENT_VERSION:
+                self.audit["items"][-1].update(local_id=item.local_id,
+                    name_evidence_id=citation(item.name_literal)["evidence_id"],
+                    name_selected_units=item.name_selected_units,
+                    primary_selected_units=item.primary_selected_units, primary_error=item.primary_error,
+                    primary_evidence_id=proof["evidence_id"] if item.primary_selected_units and not item.primary_error else None)
             local.append(mid)
         for edge in result.relations:
             row = dict(head=local[edge.head], tail=local[edge.tail], type=edge.type,
@@ -109,6 +116,8 @@ class Source:
             if self.prompt_version in STRUCTURED_VERSIONS:
                 row.update(chunk_id=task.chunk_id, object_refs=edge.object_refs,
                            selected_units=edge.selected_units)
+            if self.prompt_version == INDEPENDENT_VERSION:
+                row.update(head_ref=edge.head_ref, tail_ref=edge.tail_ref)
             if self.prompt_version in COURSE_MAPPING_VERSIONS and edge.type == "contains":
                 child = re.escape(result.items[edge.head].name)
                 parent = re.escape(result.items[edge.tail].name)

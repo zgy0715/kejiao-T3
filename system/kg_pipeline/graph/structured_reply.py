@@ -108,6 +108,19 @@ def inspect_role(chunk, proof, entry, original_role, objects):
     return role, diagnostics
 
 
+def check_relation(chunk, offsets, entry, raw, endpoints):
+    row = NamedStructuredEdge.model_validate(raw)
+    if row.head == row.tail or row.head not in endpoints or row.tail not in endpoints:
+        raise ProviderError("invalid_endpoint")
+    literal, objects = _selection(chunk, offsets, entry, row.evidence)
+    condition = row.condition.strip()
+    if condition and condition not in literal["quote"]:
+        raise ProviderError("unlocated_condition")
+    return row, StructuredEdge(head=endpoints[row.head], tail=endpoints[row.tail],
+        type=row.type, condition=condition, basis=row.basis, **literal,
+        object_refs=objects, selected_units=row.evidence)
+
+
 def check_structured(chunk, offsets, entry, data):
     proposed = Envelope.model_validate(data)
     result = StructuredExtraction(items=[], relations=[], candidate_rejections=[])
@@ -151,16 +164,8 @@ def check_structured(chunk, offsets, entry, data):
                           selected_units=row.evidence, typed_details=details, missing=row.missing))
     for index, raw in enumerate(proposed.relations):
         try:
-            row = NamedStructuredEdge.model_validate(raw)
-            if row.head == row.tail or row.head not in names or row.tail not in names:
-                raise ProviderError("invalid_endpoint")
-            literal, objects = _selection(chunk, offsets, entry, row.evidence)
-            condition = row.condition.strip()
-            if condition and condition not in literal["quote"]:
-                raise ProviderError("unlocated_condition")
-            result.relations.append(StructuredEdge(head=names[row.head], tail=names[row.tail],
-                type=row.type, condition=condition, basis=row.basis, **literal,
-                object_refs=objects, selected_units=row.evidence))
+            _, edge = check_relation(chunk, offsets, entry, raw, names)
+            result.relations.append(edge)
         except (ValidationError, ProviderError) as exc:
             reject("relation", index, raw, exc)
     if (proposed.items or proposed.relations) and not result.items:

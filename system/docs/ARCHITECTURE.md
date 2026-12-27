@@ -69,6 +69,8 @@ Phase 7.5.2 在现有 preparation 预处理之外提供独立的本机结构化�
 
 Phase 7.5.3A 增加 [结构化证据与正式抽取](STRUCTURED_EXTRACTION.md)设计，将已核查对象引用、完整讲解范围及原文定位冻结在抽取任务之前，并在分源稳定性判断中单列具体适用条件。
 
+Phase 7.5.3C.1 [独立取证](INDEPENDENT_EVIDENCE.md)将本轮名称锚点、主讲解和补充细节分别校验，关系端点依赖独立有效的名称证据，后续仍通过原构图归名、证据及三轮语义核验。
+
 当前 `portal.cards.materialize` 从共识原句构造学习卡，`portal.query` 和 HTTP 层按发布包返回可见内容。保留这一原文路径，作为历史发布的读取方式和新讲解失败时的回退。下列扩展见[教学内容设计](TEACHING_CONTENT.md)，尚未实现。
 
 ```text

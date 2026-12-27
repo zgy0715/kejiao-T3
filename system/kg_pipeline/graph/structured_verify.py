@@ -1,15 +1,17 @@
 """Recompute source-2 admissibility from the frozen input and recorded selections."""
 
 from collections import defaultdict
+import re
 
 from ..contracts import relation_key, stable_id
 from ..llm.engine import ProviderError
 from ..llm.plan import digest
 from ..preparation.segments import trace
-from .extraction import Citation, locate
+from .extraction import INDEPENDENT_SELECTION_POLICY, Citation, locate
+from .independent_reply import select_name, select_primary
 from .snapshot import supported
 from .structured import POLICY, stable_object_context, validate_entry
-from .structured_reply import _selection, inspect_role
+from .structured_reply import NamedStructuredDetail, _selection, inspect_role
 
 
 def _rounds(rows):
@@ -31,6 +33,10 @@ def _verify(graph):
     runs = index("Run", "run_id")
     receipt = audit["structured_input"]
     metadata, entries = receipt["plan_metadata"], receipt["chunks"]
+    selection_policy = metadata.get("structured_selection_policy")
+    if selection_policy not in (None, INDEPENDENT_SELECTION_POLICY):
+        raise ValueError("unknown structured selection policy")
+    independent = selection_policy == INDEPENDENT_SELECTION_POLICY
     if (snap["policy_version"] != "source-2" or receipt["policy"] != POLICY
             or set(entries) != set(chunks) or digest(entries) != receipt["sources"][source]
             or digest([POLICY, receipt["sources"]]) != receipt["manifest_hash"]
@@ -70,26 +76,52 @@ def _verify(graph):
         return text, proof
 
     explained, grouped, names_by_cid = defaultdict(list), defaultdict(list), defaultdict(set)
+    local_ids, item_rows = set(), {}
     if len(audit["items"]) != len(mentions) or {o["mention_id"] for o in audit["items"]} != set(mentions):
         raise ValueError("structured mention receipts incomplete")
     for row in audit["items"]:
         mention = mentions[row["mention_id"]]
+        item_rows[row["mention_id"]] = row
         text, proof = prove(row)
         if (row["run_id"] != mention["run_id"] or row["chunk_id"] != mention["chunk_id"]
                 or row["clean_name"] not in text["quote"] or proof["quote"] != mention["context"]):
             raise ValueError("structured mention differs")
-        start = text["start"] + text["quote"].index(row["clean_name"])
+        chunk, entry = chunks[row["chunk_id"]], entries[row["chunk_id"]]
+        if independent:
+            key = (row["chunk_id"], row["run_id"], row["local_id"])
+            if key in local_ids or not re.fullmatch(r"M[1-9][0-9]*", row["local_id"]):
+                raise ValueError("independent local endpoint identity differs")
+            local_ids.add(key)
+            name_text, _ = prove(dict(chunk_id=row["chunk_id"], selected_units=row["name_selected_units"],
+                                      object_refs=[], evidence_id=row["name_evidence_id"]))
+            if name_text != select_name(chunk, entry["offsets"], entry, row["clean_name"], row["name_selected_units"]):
+                raise ValueError("independent name selection differs")
+            expected, objects, units, role, diagnostic, error = select_primary(
+                chunk, entry["offsets"], entry, row["clean_name"], name_text, row["name_selected_units"],
+                row["primary_selected_units"], row["original_role"])
+            primary_id = row["evidence_id"] if row["primary_selected_units"] and not error else None
+            if (text != expected or objects != row["object_refs"] or units != row["selected_units"]
+                    or error != row["primary_error"] or primary_id != row["primary_evidence_id"]):
+                raise ValueError("independent primary selection differs")
+        else:
+            if "name_evidence_id" in row:
+                raise ValueError("independent receipt lacks selection policy")
+            name_text = text
+            role, diagnostic = inspect_role(chunk, proof, entry, row["original_role"], row["object_refs"])
+        start = name_text["start"] + name_text["quote"].index(row["clean_name"])
         own = trace(chunks[row["chunk_id"]], entries[row["chunk_id"]]["offsets"],
                     start, start + len(row["clean_name"]))
         if own["quote"] != mention["raw_name"] or own["original_spans"] != mention["spans"]:
             raise ValueError("structured mention name position differs")
-        role, diagnostic = inspect_role(chunks[row["chunk_id"]], proof, entries[row["chunk_id"]],
-                                         row["original_role"], row["object_refs"])
         if role != row["role"] or diagnostic != row["diagnostics"]:
             raise ValueError("structured explanation diagnostic differs")
         for detail in row["typed_details"]:
             selected, _ = prove(dict(detail, chunk_id=row["chunk_id"]), literal=False)
-            if (detail["status"] != "pending_review" or not set(detail["object_refs"]) <= set(row["object_refs"])
+            if independent:
+                NamedStructuredDetail.model_validate(dict(kind=detail["kind"], evidence=detail["selected_units"]))
+                if detail["status"] != "pending_review":
+                    raise ValueError("independent supplementary evidence is not pending")
+            elif (detail["status"] != "pending_review" or not set(detail["object_refs"]) <= set(row["object_refs"])
                     or selected and (selected["start"] < text["start"] or
                     selected["start"] + len(selected["quote"]) > text["start"]+len(text["quote"]))):
                 raise ValueError("structured detail exceeds parent selection")
@@ -105,6 +137,9 @@ def _verify(graph):
         if (any(m["run_id"] != row["run_id"] or m["chunk_id"] != row["chunk_id"] for m in (head, tail))
                 or row["condition"] and row["condition"] not in text["quote"]):
             raise ValueError("structured relation selection differs")
+        if independent and (row["head_ref"] != item_rows[row["head"]]["local_id"]
+                or row["tail_ref"] != item_rows[row["tail"]]["local_id"] or row["head_ref"] == row["tail_ref"]):
+            raise ValueError("independent relation endpoint differs")
         h, t = head["concept_id"], tail["concept_id"]
         if h and t and h != t:
             grouped[relation_key(h, row["type"], t)].append(row)
