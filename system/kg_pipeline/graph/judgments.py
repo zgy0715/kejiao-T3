@@ -9,7 +9,7 @@ from ..contracts.base import Model, Text
 from ..llm import replay
 from ..llm.engine import ProviderError
 from ..llm.plan import GUARD, Plan, Task, digest
-from .extraction import COURSE_MAPPING_VERSIONS, NUMBERED_VERSIONS, RULES
+from .extraction import COURSE_MAPPING_VERSIONS, NUMBERED_VERSIONS, STRUCTURED_VERSIONS, RULES
 
 POLICY = "source-1"
 STRUCTURED_POLICY = "source-2"
@@ -104,14 +104,14 @@ def judgment_plan(cfg, context, source, stage, objects, version, *, relation_pro
         prompt += "同一门课程的名称可能来自课件或字幕。只依据两段原句判断名称身份，不能把两个不同粒度的概念合并。"
     if stage != "synonym":
         prompt += "判定为 support、contradict 或 insufficient。只列真正支持该判定的原句编号，排除无关引文。"
-    if cfg.prompt_version == "graph-6" and stage != "synonym":
+    if cfg.prompt_version in STRUCTURED_VERSIONS and stage != "synonym":
         prompt += ("structured_evidence 是原句编号关联的同源对象表示。"
                    "核对原句与对象的共同依据，不能将对象中的代码变量或物理连线自行当成概念关系。"
                    "保留原句所限定的条件，不能省略或自行增加。")
     prompt += '只输出 JSON {"verdict":"标签","reason":"简短依据","evidence_ids":["所给原句ID"]}。'
     metadata = dict(context, source_kind=source, stage=stage, version=version,
                     prompt_hash=hashlib.sha256(prompt.encode()).hexdigest(),
-                    policy_version=STRUCTURED_POLICY if cfg.prompt_version == "graph-6" else POLICY, objects=objects)
+                    policy_version=STRUCTURED_POLICY if cfg.prompt_version in STRUCTURED_VERSIONS else POLICY, objects=objects)
     common = {k: metadata[k] for k in ("course_id", "scope_id", "experiment_id", "group_no",
                                        "prompt_hash", "config_hash", "model", "policy_version")}
     tasks = []
@@ -125,8 +125,7 @@ def judgment_plan(cfg, context, source, stage, objects, version, *, relation_pro
                     response_format={"type": "json_object"}, messages=[
             {"role": "system", "content": prompt},
             {"role": "user", "content": json.dumps(data, ensure_ascii=False, sort_keys=True)}])
-        if cfg.thinking == "disabled":
-            body["thinking"] = {"type": "disabled"}
+        body.update(cfg.thinking_fields())
         decision, requests = judgment_ids(**common, stage=stage, object_key=key,
             input_hash=digest([body, source, version, context]), evidence_ids=refs,
             provider=cfg.provider, model_revision=cfg.model_revision)

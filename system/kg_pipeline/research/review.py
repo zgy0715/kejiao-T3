@@ -95,8 +95,7 @@ def plan_review(src, comparison, objects, cfg):
                     response_format={"type": "json_object"}, messages=[
                         dict(role="system", content=PROMPT),
                         dict(role="user", content=json.dumps(obj, sort_keys=True, ensure_ascii=False))])
-        if cfg.thinking == "disabled":
-            body["thinking"] = {"type": "disabled"}
+        body.update(cfg.thinking_fields())
         allowed = {p["chunk_id"]: src.chunks[p["chunk_id"]] for page in obj["pages"] for p in page["parts"]}
         did, requests = judgment_ids(**common, object_key=cid, evidence_ids=[],
             input_hash=digest([comparison["comparison_id"], body, list(allowed)]))

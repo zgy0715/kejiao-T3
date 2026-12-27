@@ -61,6 +61,13 @@ class Config(Model):
     def reserve(self):
         return self.price(self.input_token_cap, self.max_tokens) if self.input_token_cap else None
 
+    def thinking_fields(self) -> dict:
+        if self.thinking == "omit":
+            return {}
+        if self.provider == "aliyun":
+            return {"enable_thinking": False}
+        return {"thinking": {"type": "disabled"}}
+
 
 def money(amount):
     return None if amount is None else format(amount.normalize(), "f")
@@ -183,8 +190,7 @@ def plan_extraction(bundle: list[dict], config: Config, *, render=None, rendered
                         response_format={"type": "json_object"}, messages=[
                             {"role": "system", "content": system},
                             {"role": "user", "content": messages[chunk.chunk_id]}])
-            if config.thinking == "disabled":
-                body["thinking"] = {"type": "disabled"}
+            body.update(config.thinking_fields())
             input_hash = digest(body)
             key = stable_id("request", course, [run_id, chunk.chunk_id, "extraction", input_hash])
             tasks.append(Task(key, run_id, source, number, chunk.chunk_id, body, input_hash))

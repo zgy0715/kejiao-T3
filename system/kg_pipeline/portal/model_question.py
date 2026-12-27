@@ -70,8 +70,7 @@ class QuestionService:
                       dict(role="user",content=json.dumps(user, ensure_ascii=False, sort_keys=True))]
             body=dict(model=cfg.model,temperature=cfg.temperature,max_tokens=cfg.max_tokens,
                       response_format={"type":"json_object"},messages=messages)
-            if cfg.thinking == "disabled":
-                body["thinking"] = {"type":"disabled"}
+            body.update(cfg.thinking_fields())
             context = dict(course_id=info["course"], scope_id=scope, release_id=info["release_id"],
                 snapshot_id=info["snapshot_id"], view=info["view"], stage=stage,
                 config_hash=digest(cfg.model_dump(exclude={"budget_cny","account"})),

@@ -61,7 +61,7 @@ $demo = (& $python -m kg_pipeline llm demo | ConvertFrom-Json)
 1. 复制 [llm.example.json](../configs/llm.example.json) 到 `configs/llm.local.json`。本地文件被 Git 忽略。密钥放在进程环境变量 KG_LLM_API_KEY 或 `system/.env.local`，进程变量优先。不要在配置、命令参数、URL 或提示词中写入密钥。
 2. 核实提供方授权、版本、JSON 输出兼容性、价格、参数与输入限制，并核查发送范围和个人信息。需要支持 messages 形式的 HTTPS 聊天接口，返回 choices、finish_reason、message.content 和 usage.prompt_tokens、usage.completion_tokens。endpoint 填完整 POST 地址，不支持重定向、凭据和查询字符串。provider、model 和 model_revision 记录提供方、模型和已知修订号，无法确定修订号时保留 null。首讲已有真实调用记录，新增任务仍须核对实际配置和授权。
 3. input_token_cap 填供应商可保证的单次计费输入上限，须覆盖消息模板和服务端开销。另以序列化消息字节数检查明显过小的配置。字节检查不保证真实分词上限。input_cny_per_million 和 output_cny_per_million 分别填写每百万输入、输出 token 的保守人民币单价，budget_cny 是本地账户的累计预算。金额使用非负十进制字符串。非线性费率或存在未覆盖费用时不要启动。建议同时设置供应商侧硬限额。
-4. 默认 temperature 为 0.2、max_tokens 为 4096、单次网络超时为 120 秒、自动重试上限 2。thinking 为 omit 表示不发送该字段，只有提供方明确支持时才设置 disabled。一个预算账户串行执行，同一时刻最多一个在途请求。
+4. 默认 temperature 为 0.2、max_tokens 为 4096、单次网络超时为 120 秒、自动重试上限 2。thinking 为 omit 表示不发送该字段，只有提供方明确支持时才设置 disabled。`provider: aliyun` 使用百炼 `enable_thinking: false`，DeepSeek 直连使用 `thinking: {"type":"disabled"}`；请求参数参与任务摘要。一个预算账户串行执行，同一时刻最多一个在途请求。
 5. 先用本地配置估算。只有需要实际向提供方发送文本并接受可能的费用时，才运行带 `--online` 的命令。先用 `--limit 1` 检查一个逻辑请求，单个请求仍可能执行重试。
 
 ```powershell

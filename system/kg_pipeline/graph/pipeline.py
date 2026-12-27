@@ -5,7 +5,7 @@ from ..llm import execute, records, replay, status
 from ..llm.plan import digest
 from ..llm.storage import folder as job_folder, load, save
 from .course_mapping import build_mapping
-from .extraction import COURSE_MAPPING_VERSIONS, extraction_plan, identity_offsets
+from .extraction import COURSE_MAPPING_VERSIONS, STRUCTURED_VERSIONS, extraction_plan, identity_offsets
 from .judgments import decide, judgments
 from .names import normalize
 from .snapshot import finalize
@@ -25,7 +25,7 @@ def build(bundle, config, lexicon, data, send=None, *, offsets=None, limit=None,
     if offsets is None:
         offsets = {c["chunk_id"]: identity_offsets(c) for c in bundle if c["record_type"] == "Chunk"}
     base = extraction_plan(bundle, config, offsets, structured=structured)
-    if base.config.prompt_version == "graph-6" and relation_prompt == "original":
+    if base.config.prompt_version in STRUCTURED_VERSIONS and relation_prompt == "original":
         relation_prompt = "direction-3"
     report = dict(status="incomplete", dataset_version=base.metadata["dataset_version"], jobs=[], graphs={})
     charges = {}

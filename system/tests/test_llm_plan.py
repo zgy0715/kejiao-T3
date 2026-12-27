@@ -52,3 +52,22 @@ def test_extended_estimate_counts_judgments_three_times_and_generation_once(tria
     for bad in ({"x01": -1}, {"synonym": True}, {"other": 7}):
         with pytest.raises(ValueError):
             estimate(plan, bad)
+
+
+@pytest.mark.parametrize("provider,field,value,absent", [
+    ("aliyun", "enable_thinking", False, "thinking"),
+    ("deepseek", "thinking", {"type": "disabled"}, "enable_thinking"),
+])
+def test_provider_thinking_mode_is_bound_to_extraction_and_judgment_requests(
+        trial_bundle, llm_config, provider, field, value, absent):
+    from kg_pipeline.graph.judgments import judgments
+
+    config = llm_config.model_copy(update={"provider": provider, "thinking": "disabled"})
+    base = plan_trial(trial_bundle, config)
+    review = judgments(base, "ppt", "explanation", {
+        "object": {"target": {"name": "甲"}, "evidence": {"evidence:ds:1": "课件甲"}}
+    }, "m1")
+    for task in (*base.tasks, *review.tasks):
+        assert task.body[field] == value
+        assert absent not in task.body
+    assert len({task.request_id for task in review.tasks}) == 3

@@ -6,7 +6,7 @@ import re
 from ..contracts import stable_id, relation_key
 from ..llm.plan import digest
 from ..preparation.segments import trace
-from .extraction import COURSE_MAPPING_VERSIONS, Citation, locate
+from .extraction import COURSE_MAPPING_VERSIONS, STRUCTURED_VERSIONS, Citation, locate
 from .names import candidates, freeze, normalize
 
 
@@ -36,7 +36,7 @@ class Source:
         self.edges = []
         self.audit = dict(items=[], edges=self.edges, excluded=[], stages={}, judgments={}, naming={})
         self.structured_entries = {}
-        if self.prompt_version == "graph-6":
+        if self.prompt_version in STRUCTURED_VERSIONS:
             self.structured_entries = {cid: structured["chunks"][cid] for cid in self.chunks}
             self.audit["structured_input"] = dict(policy=structured["policy"], chunks=self.structured_entries,
                 sources=structured["sources"], manifest_hash=structured["manifest_hash"], plan_metadata=plan.metadata)
@@ -64,7 +64,7 @@ class Source:
 
     def collect(self, task, offsets, result):
         chunk = self.chunks[task.chunk_id]
-        if self.prompt_version in {"graph-5", "graph-6"}:
+        if self.prompt_version == "graph-5" or self.prompt_version in STRUCTURED_VERSIONS:
             self.audit.setdefault("candidate_rejections", []).extend(
                 dict(r, request_id=task.request_id, chunk_id=task.chunk_id, round=task.number)
                 for r in result.candidate_rejections)
@@ -91,7 +91,7 @@ class Source:
             self.audit["items"].append(dict(mention_id=mid, role=item.role, implicit=item.implicit, run_id=task.run_id,
                 clean_name=item.name, evidence_id=proof["evidence_id"], details=[
                     dict(kind=d.kind, evidence_id=citation(d)["evidence_id"]) for d in item.details]))
-            if self.prompt_version == "graph-6":
+            if self.prompt_version in STRUCTURED_VERSIONS:
                 details = []
                 for detail in item.typed_details:
                     literal = detail["literal"]
@@ -106,7 +106,7 @@ class Source:
             row = dict(head=local[edge.head], tail=local[edge.tail], type=edge.type,
                        basis=edge.basis, condition=edge.condition.strip(), run_id=task.run_id,
                        evidence_id=citation(edge)["evidence_id"])
-            if self.prompt_version == "graph-6":
+            if self.prompt_version in STRUCTURED_VERSIONS:
                 row.update(chunk_id=task.chunk_id, object_refs=edge.object_refs,
                            selected_units=edge.selected_units)
             if self.prompt_version in COURSE_MAPPING_VERSIONS and edge.type == "contains":
@@ -122,7 +122,7 @@ class Source:
 
     def review(self, target, refs, rows=()):
         result = dict(target=target, evidence={key: self.evidence[key]["quote"] for key in sorted(set(refs))})
-        if self.prompt_version == "graph-6":
+        if self.prompt_version in STRUCTURED_VERSIONS:
             from .structured import stable_object_context
             context = stable_object_context(rows, self.structured_entries)
             if context:
@@ -205,7 +205,7 @@ class Source:
         self.audit["stages"]["raw"] = sorted(self.relations)
         self.groups = {}
         stable = []
-        if self.prompt_version == "graph-6":
+        if self.prompt_version in STRUCTURED_VERSIONS:
             self.audit["condition_stability"] = {}
         for key, edges in sorted(self.relations.items()):
             if len(by_run(edges)) < 2:
@@ -215,7 +215,7 @@ class Source:
             for condition in sorted({e["condition"] for e in edges}):
                 target = stable_id("group", self.course, [self.source, key, condition])
                 rows = [e for e in edges if e["condition"] == condition]
-                if self.prompt_version == "graph-6":
+                if self.prompt_version in STRUCTURED_VERSIONS:
                     stable_condition = len(by_run(rows)) >= 2
                     self.audit["condition_stability"][target] = dict(key=list(key), condition=condition,
                         runs=by_run(rows), state="stable" if stable_condition else "unstable")

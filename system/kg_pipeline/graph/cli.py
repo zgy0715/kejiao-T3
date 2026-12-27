@@ -15,6 +15,7 @@ from ..llm.plan import digest
 from ..llm.storage import save
 from ..preparation.inventory import digest as file_hash
 from . import Lexicon, build, extraction_plan
+from .extraction import STRUCTURED_VERSIONS
 from .demo import example, synthetic
 from .course_mapping import verify_mapping
 from .revalidation import revalidate
@@ -162,7 +163,7 @@ def dispatch(args, data):
                     raise ValueError("use --scope for a reviewed selection")
             if getattr(args, "structured_report", None):
                 from .structured import prepare_structured_input
-                if cfg.prompt_version != "graph-6":
+                if cfg.prompt_version not in STRUCTURED_VERSIONS:
                     raise ValueError("--structured-report requires graph-6")
                 structured = prepare_structured_input(bundle, offsets, read(args.structured_report), args.root)
             if args.action == "estimate":

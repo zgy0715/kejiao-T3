@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 
 from ..contracts import stable_id, validate_bundle
 from ..llm.plan import digest
+from .extraction import STRUCTURED_VERSIONS
 from .judgments import POLICY, STRUCTURED_POLICY
 from .source import by_run
 
@@ -32,11 +33,11 @@ def finalize(src, decisions, plan):
         if not refs:
             reason = d["verdict"] if d["verdict"] != "support" else "no_consensus_quote"
             audit["excluded"].append(dict(target=target, reason=reason))
-            if src.prompt_version == "graph-6" and d["stage"] == "relation":
+            if src.prompt_version in STRUCTURED_VERSIONS and d["stage"] == "relation":
                 audit["condition_stability"][target]["state"] = reason
         elif d["stage"] == "relation":
             key, condition, rows = src.groups[target]
-            if src.prompt_version == "graph-6":
+            if src.prompt_version in STRUCTURED_VERSIONS:
                 matched = by_run([r for r in rows if r["evidence_id"] in refs])
                 check = audit["condition_stability"][target]
                 check["consensus_runs"] = matched
@@ -68,7 +69,7 @@ def finalize(src, decisions, plan):
             head_id=head, tail_id=tail, type=kind, source_kind=src.source,
             conditions=[c for c, _, _ in groups if c], occurrence_chapters=chapters(refs),
             evidence_ids=refs, decision_ids=[d for _, _, d in groups],
-            present_in_runs=sorted(qualified_runs[key]) if src.prompt_version == "graph-6" else by_run(src.relations[key]))
+            present_in_runs=sorted(qualified_runs[key]) if src.prompt_version in STRUCTURED_VERSIONS else by_run(src.relations[key]))
         src.records.append(relation)
         for cid in (head, tail):
             endpoints[cid].append(relation)
@@ -86,7 +87,7 @@ def finalize(src, decisions, plan):
         if not decision:
             refs = {e for edge in endpoints[cid] for e in edge["evidence_ids"]}
         endpoint_runs = (sorted({run for edge in endpoints[cid] for run in edge["present_in_runs"]})
-                         if src.prompt_version == "graph-6" else by_run(src.endpoints[cid]))
+                         if src.prompt_version in STRUCTURED_VERSIONS else by_run(src.endpoints[cid]))
         src.records.append(src.record("SourceConcept", concept_id=cid,
             source_concept_id=identity("source_concept", cid), source_kind=src.source,
             role="explained" if decision else "reference", explained_runs=runs,
@@ -105,7 +106,7 @@ def finalize(src, decisions, plan):
         snapshot_type="source", stage="final", status="complete", layout_version=None,
         chapter_ids=sorted({ch for c in src.chunks.values() for ch in c["chapter_ids"]}),
         mapping_version=src.mapping["mapping_version"],
-        policy_version=STRUCTURED_POLICY if src.prompt_version == "graph-6" else POLICY,
+        policy_version=STRUCTURED_POLICY if src.prompt_version in STRUCTURED_VERSIONS else POLICY,
         parent_snapshot_id=None, input_snapshot_ids=[], run_ids=[r["run_id"] for r in src.runs],
         created_at=max(r["finished_at"] for r in src.records if r["record_type"] == "Attempt"))
     src.records.append(snapshot)

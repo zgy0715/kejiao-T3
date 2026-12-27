@@ -89,6 +89,26 @@ def test_graph6_plan_uses_same_verified_structure_for_three_distinct_rounds(mate
         extraction_plan(bundle, CONFIG, offsets)
 
 
+def test_graph61_declares_exact_reply_fields_and_keeps_the_original_prompt_replayable(materials):
+    from kg_pipeline.llm.engine import ProviderError
+
+    root, bundle, offsets, report = materials
+    frozen = prepare_structured_input(bundle, offsets, report, root)
+    old = extraction_plan(bundle, CONFIG, offsets, structured=frozen)
+    new = extraction_plan(bundle, CONFIG.model_copy(update={"prompt_version": "graph-6.1"}),
+                          offsets, structured=frozen)
+    assert new.config.prompt_version == "graph-6.1"
+    assert not {t.request_id for t in old.tasks} & {t.request_id for t in new.tasks}
+    assert [t.body["messages"][1] for t in old.tasks] == [t.body["messages"][1] for t in new.tasks]
+    task = next(t for t in new.tasks if t.source == "ppt")
+    assert '"missing":["definition"]' in task.body["messages"][0]["content"]
+    bad = dict(name="层级法", role="mention", evidence=["T1"], details=[], missing=["定义"])
+    with pytest.raises(ProviderError, match="no_grounded_items"):
+        task.validate(dict(items=[bad], relations=[]))
+    actual = task.validate(dict(items=[bad | {"missing": ["definition"]}], relations=[]))
+    assert actual.items[0].missing == ["definition"]
+
+
 def test_graph6_validates_literal_anchors_and_preserves_truncated_roles_without_new_votes(materials):
     root, bundle, offsets, report = materials
     frozen = prepare_structured_input(bundle, offsets, report, root)
@@ -116,7 +136,8 @@ def _reply(payload):
                 choices=[dict(finish_reason="stop", message=dict(content=json.dumps(payload)))])
 
 
-def test_graph6_requires_same_condition_twice_and_three_judgments_in_actual_source_build(tmp_path):
+@pytest.mark.parametrize("version", ["graph-6", "graph-6.1"])
+def test_graph6_requires_same_condition_twice_and_three_judgments_in_actual_source_build(tmp_path, version):
     from kg_pipeline.graph import Lexicon, build
     from kg_pipeline.graph.cli import verify_graph
 
@@ -146,7 +167,7 @@ def test_graph6_requires_same_condition_twice_and_three_judgments_in_actual_sour
 
     lex = Lexicon(model="fixture", revision="1", tokenizer="whole",
                   vectors={"层级法": [1., 0.], "记录表": [0., 1.]})
-    graphs = build(bundle, CONFIG, lex, tmp_path/"output", send,
+    graphs = build(bundle, CONFIG.model_copy(update={"prompt_version": version}), lex, tmp_path/"output", send,
                    offsets=offsets, structured=frozen)["graphs"]
     assert ppt_round == 3 and len(reviews) == 3
     result = graphs["ppt"]
