@@ -262,13 +262,22 @@ def validate_input(bundle, offsets, prepared):
         validate_entry(prepared["chunks"][cid], chunk, assets[chunk["asset_id"]], offsets[cid])
 
 
-def render(chunk, entry):
+def render(chunk, entry, *, compact_tables=False):
     import json
+
+    def representation(obj):
+        value = obj["representation"]
+        if compact_tables and obj["kind"] == "table":
+            return {"rows": [dict(row=i, cells=[dict(column=j, text=cell["text"],
+                grid_span=cell["grid_span"], row_span=cell["row_span"],
+                merged=bool(cell["horizontal_merge"] or cell["vertical_merge"]))
+                for j, cell in enumerate(row["cells"], 1)]) for i, row in enumerate(value["rows"], 1)]}
+        return value
 
     text = chunk["text"]
     return json.dumps(dict(units=[dict(id=i, kind=u["kind"], text=text[u["start"]:u["end"]])
                                  for i, u in entry["units"].items()],
-                           objects=[dict(id=i, kind=o["kind"], representation=o["representation"])
+                           objects=[dict(id=i, kind=o["kind"], representation=representation(o))
                                     for i, o in entry["objects"].items()]),
                       ensure_ascii=False, separators=(",", ":"))
 

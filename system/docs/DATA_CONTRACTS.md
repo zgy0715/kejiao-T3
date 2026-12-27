@@ -75,6 +75,8 @@ Phase 7.5.3A 的 graph-6 在分源快照审计中增加独立版本 `structured-
 
 Phase 7.5.3C.1 的独立取证在原有快照审计中绑定选择规则版本，分别登记名称、主讲解及补充证据的连续原文位置和本轮局部提及编号。它们独立引用 Evidence 1.0，不合并不相邻的原句，具体要求见[独立取证](INDEPENDENT_EVIDENCE.md)。
 
+Phase 7.5.3C.2/C.3 沿用这些原文契约及原三轮 Run 身份，通过各独立 Request 区分两类抽取。快照 `extraction_receipts` 保存每个请求的对象覆盖、待核原文及表格定位和复算凭据，端点引用只在自身请求内有效。[对象覆盖与独立关系抽取](EXTRACTION_COMPLETION.md)定义复验规则。
+
 [记录定义](../kg_pipeline/contracts/learning.py)和[跨记录检查](../kg_pipeline/contracts/bundle.py)描述可接受的数据。[现有发布器](../kg_pipeline/portal/cards.py)只生成原文块。读取旧发布时保留其原有类型和版本。
 
 | 对象 | 1.0 可表示或检查 | 后续发布前还需验证 |

@@ -23,7 +23,7 @@ TEXT = "层级法满足如下条件：\n① 输入必须有序。\n② 左右边
 SUB = "层级法用于记录表（输入有序时）。"
 
 
-def make_materials(tmp_path, ppt_text=TEXT, sub_text=SUB, connector=False):
+def make_materials(tmp_path, ppt_text=TEXT, sub_text=SUB, connector=False, table=None, tables=()):
     slide_dir, sub_dir = tmp_path / "slides", tmp_path / "subs"
     slide_dir.mkdir()
     sub_dir.mkdir()
@@ -42,6 +42,11 @@ def make_materials(tmp_path, ppt_text=TEXT, sub_text=SUB, connector=False):
         edge = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, 0, Inches(3), Inches(2), Inches(3))
         edge.begin_connect(first, 0)
         edge.end_connect(second, 0)
+    for index, values_table in enumerate(([table] if table else []) + list(tables)):
+        grid = slide.shapes.add_table(len(values_table), len(values_table[0]), Inches(index * 4), Inches(4), Inches(4), Inches(2)).table
+        for row, values in enumerate(values_table):
+            for column, value in enumerate(values):
+                grid.cell(row, column).text = value
     deck.save(path)
     (sub_dir / "lecture.srt").write_text("1\n00:00:00,600 --> 00:00:01,100\n"+sub_text+"\n", encoding="utf8")
     plan = tmp_path / "plan.json"

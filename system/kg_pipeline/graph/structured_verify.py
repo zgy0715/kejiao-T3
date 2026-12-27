@@ -1,13 +1,15 @@
 """Recompute source-2 admissibility from the frozen input and recorded selections."""
 
 from collections import defaultdict
+from hashlib import sha256
 import re
 
 from ..contracts import relation_key, stable_id
 from ..llm.engine import ProviderError
-from ..llm.plan import digest
+from ..llm.plan import GUARD, digest
 from ..preparation.segments import trace
-from .extraction import INDEPENDENT_SELECTION_POLICY, Citation, locate
+from .extraction import (COMPLETION_SELECTION_POLICY, INDEPENDENT_SELECTION_POLICY, RELATION_EXTRACTION_PROMPT,
+                         TEACHING_PROMPT, Citation, locate)
 from .independent_reply import select_name, select_primary
 from .snapshot import supported
 from .structured import POLICY, stable_object_context, validate_entry
@@ -34,9 +36,10 @@ def _verify(graph):
     receipt = audit["structured_input"]
     metadata, entries = receipt["plan_metadata"], receipt["chunks"]
     selection_policy = metadata.get("structured_selection_policy")
-    if selection_policy not in (None, INDEPENDENT_SELECTION_POLICY):
+    if selection_policy not in (None, INDEPENDENT_SELECTION_POLICY, COMPLETION_SELECTION_POLICY):
         raise ValueError("unknown structured selection policy")
-    independent = selection_policy == INDEPENDENT_SELECTION_POLICY
+    completion = selection_policy == COMPLETION_SELECTION_POLICY
+    independent = selection_policy in (INDEPENDENT_SELECTION_POLICY, COMPLETION_SELECTION_POLICY)
     if (snap["policy_version"] != "source-2" or receipt["policy"] != POLICY
             or set(entries) != set(chunks) or digest(entries) != receipt["sources"][source]
             or digest([POLICY, receipt["sources"]]) != receipt["manifest_hash"]
@@ -52,11 +55,26 @@ def _verify(graph):
                    for r in runs.values())):
         raise ValueError("structured extraction run identity mismatch")
     requests = [r for r in records if r["record_type"] == "Request" and r["stage"] == "extraction"]
-    if (len(requests) != 3 * len(chunks)
-            or {(r["run_id"], r["object_key"]) for r in requests} != {(u, c) for u in runs for c in chunks}
-            or any(r["status"] != "complete" or r["vote_no"] != runs[r["run_id"]]["replicate_no"]
+    if (any(r["status"] != "complete" or r["vote_no"] != runs[r["run_id"]]["replicate_no"]
                    or r["request_id"] != stable_id("request", course,
                          [r["run_id"], r["object_key"], "extraction", r["input_hash"]]) for r in requests)):
+        raise ValueError("structured extraction receipts incomplete")
+    request_map = {r["request_id"]: r for r in requests}
+    lanes = {}
+    if completion:
+        inputs = metadata["extraction_inputs"]
+        if (metadata["prompt_hash"] != sha256((GUARD + "\n" + TEACHING_PROMPT).encode()).hexdigest()
+                or metadata["relation_extraction_prompt_hash"] != sha256((GUARD + "\n" + RELATION_EXTRACTION_PROMPT).encode()).hexdigest()
+                or any(set(inputs[c]) != {"teaching", "relations"} or len(set(inputs[c].values())) != 2 for c in chunks)):
+            raise ValueError("independent extraction input lanes differ")
+        expected = {(run, cid, body_hash) for run in runs for cid in chunks for body_hash in inputs[cid].values()}
+        if (len(requests) != len(expected) or {(r["run_id"], r["object_key"], r["input_hash"]) for r in requests} != expected
+                or set(audit["extraction_receipts"]) != set(request_map)):
+            raise ValueError("independent extraction receipts incomplete")
+        lanes = {rid: next(lane for lane, value in inputs[r["object_key"]].items() if value == r["input_hash"])
+                 for rid, r in request_map.items()}
+    elif (len(requests) != 3 * len(chunks)
+            or {(r["run_id"], r["object_key"]) for r in requests} != {(u, c) for u in runs for c in chunks}):
         raise ValueError("structured extraction receipts incomplete")
 
     def prove(row, literal=True):
@@ -77,6 +95,7 @@ def _verify(graph):
 
     explained, grouped, names_by_cid = defaultdict(list), defaultdict(list), defaultdict(set)
     local_ids, item_rows = set(), {}
+    request_items, request_edges = defaultdict(list), defaultdict(list)
     if len(audit["items"]) != len(mentions) or {o["mention_id"] for o in audit["items"]} != set(mentions):
         raise ValueError("structured mention receipts incomplete")
     for row in audit["items"]:
@@ -87,8 +106,19 @@ def _verify(graph):
                 or row["clean_name"] not in text["quote"] or proof["quote"] != mention["context"]):
             raise ValueError("structured mention differs")
         chunk, entry = chunks[row["chunk_id"]], entries[row["chunk_id"]]
+        if completion:
+            rid = row["request_id"]
+            req = request_map[rid]
+            if (req["run_id"] != row["run_id"] or req["object_key"] != row["chunk_id"]
+                    or row["mention_id"] != stable_id("mention", course,
+                        [rid, len(request_items[rid]), row["clean_name"]])):
+                raise ValueError("independent mention request identity differs")
+            if lanes[rid] == "relations" and (row["original_role"] not in {"reference", "mention"}
+                    or row["primary_selected_units"] != [] or row["typed_details"] or row["missing"] or row["implicit"]):
+                raise ValueError("relationship request contributed teaching evidence")
+            request_items[rid].append(row)
         if independent:
-            key = (row["chunk_id"], row["run_id"], row["local_id"])
+            key = (row["request_id"], row["local_id"]) if completion else (row["chunk_id"], row["run_id"], row["local_id"])
             if key in local_ids or not re.fullmatch(r"M[1-9][0-9]*", row["local_id"]):
                 raise ValueError("independent local endpoint identity differs")
             local_ids.add(key)
@@ -140,9 +170,52 @@ def _verify(graph):
         if independent and (row["head_ref"] != item_rows[row["head"]]["local_id"]
                 or row["tail_ref"] != item_rows[row["tail"]]["local_id"] or row["head_ref"] == row["tail_ref"]):
             raise ValueError("independent relation endpoint differs")
+        if completion:
+            rid = row["request_id"]
+            req = request_map[rid]
+            if (lanes[rid] != "relations" or req["run_id"] != row["run_id"] or req["object_key"] != row["chunk_id"]
+                    or any(item_rows[row[end]]["request_id"] != rid for end in ("head", "tail"))
+                    or row["polarity"] != "positive" or row["condition_status"] not in {"explicit", "unspecified"}
+                    or bool(row["condition"]) != (row["condition_status"] == "explicit")):
+                raise ValueError("independent relationship request or condition differs")
+            request_edges[rid].append(row)
         h, t = head["concept_id"], tail["concept_id"]
         if h and t and h != t:
             grouped[relation_key(h, row["type"], t)].append(row)
+
+    if completion:
+        from .completion_reply import coverage, object_review
+        for rid, req in request_map.items():
+            receipt = audit["extraction_receipts"][rid]
+            cid, lane = req["object_key"], lanes[rid]
+            rows, edges = request_items[rid], request_edges[rid]
+            entry, chunk = entries[cid], chunks[cid]
+            names = {row["local_id"]: row["clean_name"] for row in rows}
+            reviews = receipt["object_reviews"]
+            refs = {row["object"] for row in reviews}
+            if (receipt["lane"] != lane or len(refs) != len(reviews) or lane != "teaching" and reviews):
+                raise ValueError("independent object review receipt differs")
+            for stored in reviews:
+                review = object_review(chunk, entry["offsets"], entry, stored["raw"], names)
+                if review != {k: v for k, v in stored.items() if k not in {"evidence_id", "filter_evidence_id"}}:
+                    raise ValueError("independent object review differs from source")
+                text = review["literal"]
+                if text:
+                    _, proof = prove(dict(chunk_id=cid, object_refs=[], selected_units=review["raw"]["evidence"],
+                                          evidence_id=stored["evidence_id"]))
+                    if proof["quote"] != text["quote"]:
+                        raise ValueError("independent object review literal differs")
+                elif stored["evidence_id"] is not None:
+                    raise ValueError("unanchored object assessment has evidence")
+                if review["filter"]:
+                    selected, _ = prove(dict(chunk_id=cid, object_refs=[], selected_units=review["raw"]["filter"]["evidence"],
+                                             evidence_id=stored["filter_evidence_id"]))
+                    if selected != review["filter"]["literal"]:
+                        raise ValueError("independent table filter evidence differs")
+                elif stored["filter_evidence_id"] is not None:
+                    raise ValueError("unanchored table filter evidence")
+            if receipt["coverage"] != coverage(entry, rows, edges, reviews):
+                raise ValueError("independent object coverage differs")
 
     expected_explanations = {cid: rows for cid, rows in explained.items() if len(_rounds(rows)) >= 2}
     condition_receipts, stable_groups = {}, {}

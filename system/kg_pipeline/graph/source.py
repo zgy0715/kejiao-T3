@@ -6,7 +6,8 @@ import re
 from ..contracts import stable_id, relation_key
 from ..llm.plan import digest
 from ..preparation.segments import trace
-from .extraction import COURSE_MAPPING_VERSIONS, INDEPENDENT_VERSION, STRUCTURED_VERSIONS, Citation, locate
+from .extraction import (COMPLETION_VERSION, COURSE_MAPPING_VERSIONS, INDEPENDENT_VERSIONS,
+                         STRUCTURED_VERSIONS, Citation, locate)
 from .names import candidates, freeze, normalize
 
 
@@ -35,6 +36,8 @@ class Source:
         self.items = {}
         self.edges = []
         self.audit = dict(items=[], edges=self.edges, excluded=[], stages={}, judgments={}, naming={})
+        if self.prompt_version == COMPLETION_VERSION:
+            self.audit["extraction_receipts"] = {}
         self.structured_entries = {}
         if self.prompt_version in STRUCTURED_VERSIONS:
             self.structured_entries = {cid: structured["chunks"][cid] for cid in self.chunks}
@@ -64,6 +67,7 @@ class Source:
 
     def collect(self, task, offsets, result):
         chunk = self.chunks[task.chunk_id]
+        item_start, edge_start = len(self.audit["items"]), len(self.edges)
         if self.prompt_version == "graph-5" or self.prompt_version in STRUCTURED_VERSIONS:
             self.audit.setdefault("candidate_rejections", []).extend(
                 dict(r, request_id=task.request_id, chunk_id=task.chunk_id, round=task.number)
@@ -80,7 +84,7 @@ class Source:
         local = []
         for i, item in enumerate(result.items):
             proof = citation(item)
-            name_anchor = item.name_literal if self.prompt_version == INDEPENDENT_VERSION else item
+            name_anchor = item.name_literal if self.prompt_version in INDEPENDENT_VERSIONS else item
             start = name_anchor.start if name_anchor.start is not None else chunk["text"].index(name_anchor.quote)
             start += name_anchor.quote.index(item.name)
             name_span = trace(chunk, offsets, start, start + len(item.name))
@@ -102,12 +106,14 @@ class Source:
                 self.audit["items"][-1].update(chunk_id=task.chunk_id, original_role=item.original_role,
                     diagnostics=item.diagnostics, object_refs=item.object_refs, selected_units=item.selected_units,
                     typed_details=details, missing=item.missing)
-            if self.prompt_version == INDEPENDENT_VERSION:
+            if self.prompt_version in INDEPENDENT_VERSIONS:
                 self.audit["items"][-1].update(local_id=item.local_id,
                     name_evidence_id=citation(item.name_literal)["evidence_id"],
                     name_selected_units=item.name_selected_units,
                     primary_selected_units=item.primary_selected_units, primary_error=item.primary_error,
                     primary_evidence_id=proof["evidence_id"] if item.primary_selected_units and not item.primary_error else None)
+            if self.prompt_version == COMPLETION_VERSION:
+                self.audit["items"][-1].update(request_id=task.request_id)
             local.append(mid)
         for edge in result.relations:
             row = dict(head=local[edge.head], tail=local[edge.tail], type=edge.type,
@@ -116,8 +122,10 @@ class Source:
             if self.prompt_version in STRUCTURED_VERSIONS:
                 row.update(chunk_id=task.chunk_id, object_refs=edge.object_refs,
                            selected_units=edge.selected_units)
-            if self.prompt_version == INDEPENDENT_VERSION:
+            if self.prompt_version in INDEPENDENT_VERSIONS:
                 row.update(head_ref=edge.head_ref, tail_ref=edge.tail_ref)
+            if self.prompt_version == COMPLETION_VERSION:
+                row.update(request_id=task.request_id, condition_status=edge.condition_status, polarity=edge.polarity)
             if self.prompt_version in COURSE_MAPPING_VERSIONS and edge.type == "contains":
                 child = re.escape(result.items[edge.head].name)
                 parent = re.escape(result.items[edge.tail].name)
@@ -127,7 +135,18 @@ class Source:
                     row["raw_endpoints"] = [row["head"], row["tail"]]
                     row["head"], row["tail"] = row["tail"], row["head"]
                     row["direction_basis"] = "explicit_subclass_phrase"
+                    if self.prompt_version == COMPLETION_VERSION:
+                        row["head_ref"], row["tail_ref"] = row["tail_ref"], row["head_ref"]
             self.edges.append(row)
+        if self.prompt_version == COMPLETION_VERSION:
+            from .completion_reply import coverage
+            reviews = [dict(review, evidence_id=citation(Citation.model_validate(review["literal"]))["evidence_id"]
+                            if review["literal"] else None,
+                            filter_evidence_id=citation(Citation.model_validate(review["filter"]["literal"]))["evidence_id"]
+                            if review["filter"] else None) for review in result.object_reviews]
+            items, edges = self.audit["items"][item_start:], self.edges[edge_start:]
+            self.audit["extraction_receipts"][task.request_id] = dict(lane=task.lane, object_reviews=reviews,
+                coverage=coverage(self.structured_entries[task.chunk_id], items, edges, reviews))
 
     def review(self, target, refs, rows=()):
         result = dict(target=target, evidence={key: self.evidence[key]["quote"] for key in sorted(set(refs))})

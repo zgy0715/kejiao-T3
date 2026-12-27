@@ -9,7 +9,7 @@ from ..contracts.base import Model, Text
 from ..llm import replay
 from ..llm.engine import ProviderError
 from ..llm.plan import GUARD, Plan, Task, digest
-from .extraction import COURSE_MAPPING_VERSIONS, NUMBERED_VERSIONS, STRUCTURED_VERSIONS, RULES
+from .extraction import COMPLETION_VERSION, COURSE_MAPPING_VERSIONS, NUMBERED_VERSIONS, STRUCTURED_VERSIONS, RULES
 
 POLICY = "source-1"
 STRUCTURED_POLICY = "source-2"
@@ -108,6 +108,11 @@ def judgment_plan(cfg, context, source, stage, objects, version, *, relation_pro
         prompt += ("structured_evidence 是原句编号关联的同源对象表示。"
                    "核对原句与对象的共同依据，不能将对象中的代码变量或物理连线自行当成概念关系。"
                    "保留原句所限定的条件，不能省略或自行增加。")
+    if cfg.prompt_version == COMPLETION_VERSION and stage == "relation":
+        prompt += ("condition 为空只表示原文未说明条件，不可解读为无条件成立。"
+                   "判定该条件是否确实适用于当前两端关系；例题筛选值、结果、关系用途本身不是通用适用条件。"
+                   "显式否定、不适用或相反方向判 contradict；仅有对象共现、箭头及假设而无明确肯定关系判 insufficient。"
+                   "不能以同片段其他关系或同义概念补足本条原文的缺失。")
     prompt += '只输出 JSON {"verdict":"标签","reason":"简短依据","evidence_ids":["所给原句ID"]}。'
     metadata = dict(context, source_kind=source, stage=stage, version=version,
                     prompt_hash=hashlib.sha256(prompt.encode()).hexdigest(),
@@ -115,6 +120,9 @@ def judgment_plan(cfg, context, source, stage, objects, version, *, relation_pro
     common = {k: metadata[k] for k in ("course_id", "scope_id", "experiment_id", "group_no",
                                        "prompt_hash", "config_hash", "model", "policy_version")}
     tasks = []
+    request_context = digest(context) if cfg.prompt_version == COMPLETION_VERSION else context
+    if cfg.prompt_version == COMPLETION_VERSION:
+        metadata["context_binding"] = "digest-1"
     for key, data in sorted(objects.items()):
         refs = sorted(data["evidence"])
         validate = partial(check_vote, stage, set(refs))
@@ -127,7 +135,7 @@ def judgment_plan(cfg, context, source, stage, objects, version, *, relation_pro
             {"role": "user", "content": json.dumps(data, ensure_ascii=False, sort_keys=True)}])
         body.update(cfg.thinking_fields())
         decision, requests = judgment_ids(**common, stage=stage, object_key=key,
-            input_hash=digest([body, source, version, context]), evidence_ids=refs,
+            input_hash=digest([body, source, version, request_context]), evidence_ids=refs,
             provider=cfg.provider, model_revision=cfg.model_revision)
         for number, request in enumerate(requests, 1):
             tasks.append(Task(request, None, source, number, key, body, digest(body),

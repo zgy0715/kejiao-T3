@@ -47,10 +47,13 @@ def new_state(plan):
                        input_hash=task.input_hash, accepted_attempt_id=None)
         validate_record(request)
         requests[task.request_id] = request
-    return dict(job_id=plan.job_id, metadata=meta, environment=environment(), created_at=now(),
+    state = dict(job_id=plan.job_id, metadata=meta, environment=environment(), created_at=now(),
                 settings=plan.config.model_dump(exclude={"budget_cny"}),
                 system_prompt=plan.tasks[0].body["messages"][0]["content"],
                 runs=runs, requests=requests, attempts=[], accounting={})
+    if "extraction_inputs" in meta and all(task.stage == "extraction" for task in plan.tasks):
+        state["system_prompts"] = {task.lane: task.body["messages"][0]["content"] for task in plan.tasks}
+    return state
 
 
 class ProviderError(Exception):

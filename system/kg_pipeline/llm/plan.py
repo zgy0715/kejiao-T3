@@ -90,6 +90,7 @@ class Task:
     validate: Callable[[dict], object] | None = None
     stage: str = "extraction"
     decision_id: str | None = None
+    lane: str = "combined"
 
     @property
     def input_bytes(self):
@@ -145,7 +146,7 @@ def plan_trial(bundle: list[dict], config: Config) -> Plan:
 
 
 def plan_extraction(bundle: list[dict], config: Config, *, render=None, rendered=None,
-                    structured_metadata=None) -> Plan:
+                    structured_metadata=None, relation_prompt=None) -> Plan:
     records = validate_bundle(bundle)
     scopes = [r for r in records if r.record_type == "Scope"]
     if len(scopes) != 1:
@@ -183,19 +184,32 @@ def plan_extraction(bundle: list[dict], config: Config, *, render=None, rendered
         metadata["structured_sources"] = structured_metadata["sources"]
         if "selection_policy" in structured_metadata:
             metadata["structured_selection_policy"] = structured_metadata["selection_policy"]
+    def body_for(chunk, prompt):
+        body = dict(model=config.model, temperature=config.temperature, max_tokens=config.max_tokens,
+                    response_format={"type": "json_object"}, messages=[
+                        {"role": "system", "content": prompt},
+                        {"role": "user", "content": messages[chunk.chunk_id]}])
+        body.update(config.thinking_fields())
+        return body
+
+    lanes = {"combined": system} if relation_prompt is None else {
+        "teaching": system, "relations": GUARD + "\n" + relation_prompt}
+    hashes = {c.chunk_id: {lane: digest(body_for(c, prompt)) for lane, prompt in lanes.items()} for c in chunks}
+    if relation_prompt is not None:
+        metadata["relation_extraction_prompt_hash"] = hashlib.sha256(lanes["relations"].encode()).hexdigest()
+        metadata["extraction_inputs"] = hashes
     tasks = []
     for number in (1, 2, 3):
+        run_ids = {source: stable_id("run", course, metadata | {"source_kind": source, "replicate_no": number})
+                   for source in {c.source_kind for c in chunks}}
         for chunk in chunks:
             source = chunk.source_kind
-            run_id = stable_id("run", course, metadata | {"source_kind": source, "replicate_no": number})
-            body = dict(model=config.model, temperature=config.temperature, max_tokens=config.max_tokens,
-                        response_format={"type": "json_object"}, messages=[
-                            {"role": "system", "content": system},
-                            {"role": "user", "content": messages[chunk.chunk_id]}])
-            body.update(config.thinking_fields())
-            input_hash = digest(body)
-            key = stable_id("request", course, [run_id, chunk.chunk_id, "extraction", input_hash])
-            tasks.append(Task(key, run_id, source, number, chunk.chunk_id, body, input_hash))
+            run_id = run_ids[source]
+            for lane, prompt in lanes.items():
+                body = body_for(chunk, prompt)
+                input_hash = hashes[chunk.chunk_id][lane]
+                key = stable_id("request", course, [run_id, chunk.chunk_id, "extraction", input_hash])
+                tasks.append(Task(key, run_id, source, number, chunk.chunk_id, body, input_hash, lane=lane))
     return Plan(config, config.account + "." + digest(metadata)[:32], metadata, tuple(tasks))
 
 
@@ -223,8 +237,12 @@ def estimate(plan: Plan, workload: dict | None = None) -> dict:
                     max_cost_cny=money(config.reserve * attempts if config.reserve is not None else None))
 
     sources = {source: totals([t for t in plan.tasks if t.source == source]) for source in ("ppt", "sub")}
-    return dict(job_id=plan.job_id, dataset_version=plan.metadata["dataset_version"], sources=sources,
+    result = dict(job_id=plan.job_id, dataset_version=plan.metadata["dataset_version"], sources=sources,
                 additional_requests=additional, total_requests=total, total_max_attempts=attempts,
                 total_max_output_tokens=attempts * config.max_tokens,
                 total_max_cost_cny=money(config.reserve * attempts if config.reserve is not None else None),
                 budget_cny=config.budget_cny, **totals(plan.tasks))
+    if "extraction_inputs" in plan.metadata and all(t.stage == "extraction" for t in plan.tasks):
+        result["lanes"] = {lane: totals([t for t in plan.tasks if t.lane == lane])
+                           for lane in ("teaching", "relations")}
+    return result
