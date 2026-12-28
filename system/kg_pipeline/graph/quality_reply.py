@@ -18,9 +18,25 @@ class CompactExtraction(CompletionExtraction):
     relations: list[CompactEdge]
 
 
-def span_units(entry, span):
+def contiguous_bounds(entry, refs):
+    intervals = sorted((entry["units"][ref]["start"], entry["units"][ref]["end"]) for ref in refs)
+    start, end = intervals[0]
+    for left, right in intervals[1:]:
+        if left > end:
+            raise ProviderError("discontinuous_evidence")
+        end = max(end, right)
+    return start, end
+
+
+def span_units(entry, span, *, contextual=False):
     if span in entry["units"]:
         return [span]
+    if contextual and re.fullmatch(r"D[1-9][0-9]*:D[1-9][0-9]*", span):
+        refs = list(dict.fromkeys(span.split(":")))
+        if any(ref not in entry["units"] for ref in refs):
+            raise ProviderError("invalid_relation_span")
+        contiguous_bounds(entry, refs)
+        return refs
     match = re.fullmatch(r"T([1-9][0-9]*):T([1-9][0-9]*)", span)
     if not match:
         raise ProviderError("invalid_relation_span")
@@ -33,6 +49,18 @@ def span_units(entry, span):
     return refs
 
 
+def contextual_units(chunk, entry, span, anchors):
+    """Join only selected, contiguous originals from this independent relation reply."""
+    refs = span_units(entry, span, contextual=True)
+    start, end = contiguous_bounds(entry, refs)
+    literal = chunk["text"][start:end]
+    for name, anchor in anchors:
+        if name not in literal and anchor not in refs:
+            refs.append(anchor)
+    contiguous_bounds(entry, refs)
+    return sorted(refs, key=lambda ref: (entry["units"][ref]["start"], entry["units"][ref]["end"], ref))
+
+
 def endpoint_row(raw):
     if not isinstance(raw, list) or len(raw) != 3 or any(type(value) is not str for value in raw):
         raise ValueError("compact endpoint row must contain three strings")
@@ -40,7 +68,7 @@ def endpoint_row(raw):
     return dict(id=local_id, name=name, name_evidence=[anchor], role="reference")
 
 
-def check_compact_relations(chunk, offsets, entry, data):
+def check_compact_relations(chunk, offsets, entry, data, *, contextual=False):
     envelope = Envelope.model_validate(data)
     items = [endpoint_row(raw) for raw in envelope.items]
     for raw in envelope.relations:
@@ -60,7 +88,14 @@ def check_compact_relations(chunk, offsets, entry, data):
         try:
             if any(ref not in entry["objects"] for ref in objects):
                 raise ProviderError("unknown_relation_object")
-            refs = span_units(entry, span) + objects
+            if contextual:
+                if head == tail or head not in endpoints or tail not in endpoints:
+                    raise ProviderError("invalid_endpoint")
+                selected = [result.items[endpoints[key]] for key in (head, tail)]
+                anchors = [(item.name, item.name_selected_units[0]) for item in selected]
+                refs = contextual_units(chunk, entry, span, anchors) + objects
+            else:
+                refs = span_units(entry, span) + objects
             candidate = dict(head=head, tail=tail, type=kind, basis="所选连续原文", evidence=refs,
                              condition=condition, condition_status="explicit" if condition.strip() else "unspecified",
                              polarity=polarity)

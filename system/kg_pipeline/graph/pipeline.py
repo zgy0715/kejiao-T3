@@ -19,7 +19,7 @@ class Paused(Exception):
 def build(bundle, config, lexicon, data, send=None, *, offsets=None, limit=None,
           request_id=None, progress=None, relation_prompt="original", structured=None):
     """Return complete source graphs or a resumable job report. send=None only reads checkpoints."""
-    if relation_prompt not in {"original", "direction-2", "direction-3"}:
+    if relation_prompt not in {"original", "direction-2", "direction-3", "direction-4"}:
         raise ValueError("unknown relation prompt")
     root = data / "runs"
     if offsets is None:

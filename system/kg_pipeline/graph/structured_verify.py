@@ -6,13 +6,15 @@ import re
 
 from ..contracts import relation_key, stable_id
 from ..llm.engine import ProviderError
-from ..llm.plan import GUARD, digest
+from ..llm.plan import DIAGNOSTIC_TRIAL, GUARD, digest
 from ..preparation.segments import trace
 from .extraction import (COMPLETION_SELECTION_POLICY, INDEPENDENT_SELECTION_POLICY, RELATION_EXTRACTION_PROMPT,
+                         CONTEXT_SELECTION_POLICY, CONTEXT_TEACHING_PROMPT, CONTEXT_RELATION_PROMPT,
+                         CONTINUATION_SELECTION_POLICY, CONTINUATION_TEACHING_PROMPT,
                          QUALITY_SELECTION_POLICY, QUALITY_TEACHING_PROMPT, QUALITY_RELATION_PROMPT,
                          TEACHING_PROMPT, Citation, locate)
 from .independent_reply import select_name, select_primary
-from .quality_reply import span_units
+from .quality_reply import contextual_units, span_units
 from .snapshot import supported
 from .structured import POLICY, stable_object_context, validate_entry
 from .structured_reply import NamedStructuredDetail, _selection, inspect_role
@@ -38,10 +40,22 @@ def _verify(graph):
     receipt = audit["structured_input"]
     metadata, entries = receipt["plan_metadata"], receipt["chunks"]
     selection_policy = metadata.get("structured_selection_policy")
-    if selection_policy not in (None, INDEPENDENT_SELECTION_POLICY, COMPLETION_SELECTION_POLICY, QUALITY_SELECTION_POLICY):
+    if metadata.get("protocol") == DIAGNOSTIC_TRIAL:
+        scope, = [r for r in records if r["record_type"] == "Scope"]
+        fields = {k:v for k,v in scope.items() if k not in {"record_type", "schema_version", "course_id", "scope_id"}}
+        declared = {kind: "partial" if kind == source else "unknown" for kind in ("ppt", "sub")}
+        if (scope["purpose"] != "trial" or scope["coverage"] != declared or set(receipt["sources"]) != {source}
+                or scope["scope_id"] != stable_id("scope", course, [DIAGNOSTIC_TRIAL, fields])
+                or metadata["manifest_hash"] != scope["manifest_hash"]
+                or metadata["source_inputs"] != {source: digest([chunks[cid] for cid in sorted(chunks)])}):
+            raise ValueError("diagnostic trial scope differs")
+    if selection_policy not in (None, INDEPENDENT_SELECTION_POLICY, COMPLETION_SELECTION_POLICY,
+                                QUALITY_SELECTION_POLICY, CONTEXT_SELECTION_POLICY, CONTINUATION_SELECTION_POLICY):
         raise ValueError("unknown structured selection policy")
-    quality = selection_policy == QUALITY_SELECTION_POLICY
-    completion = selection_policy in (COMPLETION_SELECTION_POLICY, QUALITY_SELECTION_POLICY)
+    extended = selection_policy == CONTINUATION_SELECTION_POLICY
+    contextual = selection_policy == CONTEXT_SELECTION_POLICY or extended
+    quality = selection_policy == QUALITY_SELECTION_POLICY or contextual
+    completion = selection_policy == COMPLETION_SELECTION_POLICY or quality
     independent = selection_policy == INDEPENDENT_SELECTION_POLICY or completion
     if (snap["policy_version"] != "source-2" or receipt["policy"] != POLICY
             or set(entries) != set(chunks) or digest(entries) != receipt["sources"][source]
@@ -66,8 +80,9 @@ def _verify(graph):
     lanes = {}
     if completion:
         inputs = metadata["extraction_inputs"]
-        teaching_prompt = QUALITY_TEACHING_PROMPT if quality else TEACHING_PROMPT
-        relation_prompt = QUALITY_RELATION_PROMPT if quality else RELATION_EXTRACTION_PROMPT
+        teaching_prompt = (CONTINUATION_TEACHING_PROMPT if extended else CONTEXT_TEACHING_PROMPT if contextual
+                           else QUALITY_TEACHING_PROMPT if quality else TEACHING_PROMPT)
+        relation_prompt = CONTEXT_RELATION_PROMPT if contextual else QUALITY_RELATION_PROMPT if quality else RELATION_EXTRACTION_PROMPT
         if (metadata["prompt_hash"] != sha256((GUARD + "\n" + teaching_prompt).encode()).hexdigest()
                 or metadata["relation_extraction_prompt_hash"] != sha256((GUARD + "\n" + relation_prompt).encode()).hexdigest()
                 or any(set(inputs[c]) != {"teaching", "relations"} or len(set(inputs[c].values())) != 2 for c in chunks)):
@@ -187,7 +202,14 @@ def _verify(graph):
                 raise ValueError("independent relationship request or condition differs")
             request_edges[rid].append(row)
         if quality:
-            if (row["selected_units"] != span_units(entries[row["chunk_id"]], row["span_ref"]) + row["object_refs"]
+            entry = entries[row["chunk_id"]]
+            if contextual:
+                anchors = [(item_rows[row[end]]["clean_name"], item_rows[row[end]]["name_selected_units"][0])
+                           for end in ("head", "tail")]
+                selected = contextual_units(chunks[row["chunk_id"]], entry, row["span_ref"], anchors)
+            else:
+                selected = span_units(entry, row["span_ref"])
+            if (row["selected_units"] != selected + row["object_refs"]
                     or row["basis"] != text["quote"]
                     or any(item_rows[row[end]]["clean_name"] not in text["quote"] for end in ("head", "tail"))):
                 raise ValueError("compact relation span differs from selected original")

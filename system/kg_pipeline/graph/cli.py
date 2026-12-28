@@ -39,7 +39,7 @@ def register(commands):
             p.add_argument("--plan", type=Path)
             p.add_argument("--config", type=Path, required=action != "estimate")
         if action in {"run", "replay"}:
-            p.add_argument("--relation-prompt", choices=("original", "direction-2", "direction-3"), default="original")
+            p.add_argument("--relation-prompt", choices=("original", "direction-2", "direction-3", "direction-4"), default="original")
             p.add_argument("--lexicon", type=Path, help="Frozen vectors and rules. Omit to stop after extraction")
         if action == "estimate":
             p.add_argument("--workload", type=Path)

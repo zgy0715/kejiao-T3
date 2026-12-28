@@ -9,8 +9,8 @@ from ..contracts.base import Model, Text
 from ..llm import replay
 from ..llm.engine import ProviderError
 from ..llm.plan import GUARD, Plan, Task, digest
-from .extraction import (COMPLETION_VERSIONS, COURSE_MAPPING_VERSIONS, NUMBERED_VERSIONS,
-                         QUALITY_VERSION, STRUCTURED_VERSIONS, RULES)
+from .extraction import (COMPACT_VERSIONS, COMPLETION_VERSIONS, COURSE_MAPPING_VERSIONS, NUMBERED_VERSIONS,
+                         STRUCTURED_VERSIONS, RULES)
 
 POLICY = "source-1"
 STRUCTURED_POLICY = "source-2"
@@ -67,13 +67,13 @@ def judgments(base, source, stage, objects, version, *, relation_prompt="origina
 
 
 def judgment_plan(cfg, context, source, stage, objects, version, *, relation_prompt="original"):
-    if relation_prompt not in {"original", "direction-2", "direction-3"}:
+    if relation_prompt not in {"original", "direction-2", "direction-3", "direction-4"}:
         raise ValueError("unknown relation prompt")
     prompt = GUARD + "\n" + TASKS[stage]
     short = cfg.prompt_version in NUMBERED_VERSIONS
     if short:
         prompt += "原句编号限本次 evidence 中的键（如 E1）。依据不足时用空数组。"
-        if stage == "relation" and relation_prompt != "direction-3":
+        if stage == "relation" and relation_prompt not in {"direction-3", "direction-4"}:
             prompt += "同义或翻译不是包含；操作对象、输入、输出、结果或属性不是使用场景。不要基于常识补全。"
     if stage == "relation" and relation_prompt == "direction-2":
         prompt += (
@@ -83,7 +83,7 @@ def judgment_plan(cfg, context, source, stage, objects, version, *, relation_pro
             "某对象的属性、指标、数值范围、约束、术语释义和别名均不能证明结构组成，缺少其他依据判 insufficient。"
             "不得自行调换候选两端、替换类型或省略条件后判 support。"
         )
-    if stage == "relation" and relation_prompt == "direction-3":
+    if stage == "relation" and relation_prompt in {"direction-3", "direction-4"}:
         prompt += (
             "contains 方向从大类到子类、整体到组成、教学主题到明确子主题。"
             "若原句说甲是乙的子类，只能证明乙 contains 甲，相反方向判 contradict。"
@@ -94,6 +94,11 @@ def judgment_plan(cfg, context, source, stage, objects, version, *, relation_pro
             "逐个核对给出的两端、类型和条件，不可补充原文没有的条件。"
             "若相邻原句共同确定被指代的概念，可以用这些连续原句证明关系。"
         )
+    if stage == "relation" and relation_prompt == "direction-4":
+        prompt += ("对于结构定义，若原文以整体为定义对象，明确列举该结构的实际子部分及其存在条件，"
+                   "或说明该子部分递归具有同一结构，contains 可由这种完整定义支持，无需出现字面'包含'。"
+                   "若子部分只在非空等条件下存在，必须核对候选原样保留相应条件。"
+                   "同一种结构定义中对不同组成部分采用同一判断标准。仅描述属性、比较指标、变量或两个独立对象仍不足。")
     if cfg.prompt_version in COURSE_MAPPING_VERSIONS and stage == "explanation":
         prompt += (
             "可由连续的标题、正文和例子共同独立解释可复用概念。"
@@ -114,7 +119,7 @@ def judgment_plan(cfg, context, source, stage, objects, version, *, relation_pro
                    "判定该条件是否确实适用于当前两端关系；例题筛选值、结果、关系用途本身不是通用适用条件。"
                    "显式否定、不适用或相反方向判 contradict；仅有对象共现、箭头及假设而无明确肯定关系判 insufficient。"
                    "不能以同片段其他关系或同义概念补足本条原文的缺失。")
-    if cfg.prompt_version == QUALITY_VERSION and stage == "relation":
+    if cfg.prompt_version in COMPACT_VERSIONS and stage == "relation":
         prompt += ("原文中的分类引导语与具体类别、结构定义与实际组成部分可共同提供依据。"
                    "若相邻句包含明确的方法名称、被指代对象及其使用场景，须按照完整连续区间判断。"
                    "仅列出术语、同义名称、语法形式、单方属性或操作结果仍不足。")

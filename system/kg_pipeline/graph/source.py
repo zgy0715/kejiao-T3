@@ -6,8 +6,8 @@ import re
 from ..contracts import stable_id, relation_key
 from ..llm.plan import digest
 from ..preparation.segments import trace
-from .extraction import (COMPLETION_VERSIONS, COURSE_MAPPING_VERSIONS, INDEPENDENT_VERSIONS,
-                         QUALITY_VERSION, STRUCTURED_VERSIONS, Citation, locate)
+from .extraction import (COMPACT_VERSIONS, COMPLETION_VERSIONS, COURSE_MAPPING_VERSIONS, INDEPENDENT_VERSIONS,
+                         STRUCTURED_VERSIONS, Citation, locate)
 from .names import candidates, freeze, normalize
 
 
@@ -126,7 +126,7 @@ class Source:
                 row.update(head_ref=edge.head_ref, tail_ref=edge.tail_ref)
             if self.prompt_version in COMPLETION_VERSIONS:
                 row.update(request_id=task.request_id, condition_status=edge.condition_status, polarity=edge.polarity)
-            if self.prompt_version == QUALITY_VERSION:
+            if self.prompt_version in COMPACT_VERSIONS:
                 row["span_ref"] = edge.span_ref
             if self.prompt_version in COURSE_MAPPING_VERSIONS and edge.type == "contains":
                 child = re.escape(result.items[edge.head].name)

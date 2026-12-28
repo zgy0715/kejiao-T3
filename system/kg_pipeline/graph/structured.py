@@ -281,7 +281,36 @@ def relation_windows(chunk, entry):
     return ranges
 
 
-def render(chunk, entry, *, compact_tables=False, contextual_ranges=False):
+def extended_passages(chunk, entry):
+    """Offer bounded original subtitle continuations, for independent selection by each round."""
+    if chunk["source_kind"] != "sub":
+        return []
+    text = chunk["text"]
+    sentences = {u["start"]: (key, u) for key, u in entry["units"].items() if u["kind"] == "text"}
+    result = []
+    for key, unit in entry["units"].items():
+        if unit["kind"] != "complete_range":
+            continue
+        refs, end = [key], unit["end"]
+        for _ in range(6):
+            if end not in sentences:
+                break
+            ref, next_unit = sentences[end]
+            sentence = text[end:next_unit["end"]].strip()
+            if (len(sentence) <= 3 or next_unit["end"] - unit["start"] > 420
+                    or re.search(r"接下来(?:讲|我们|还有)|下一个(?:问题|主题)|下一(?:节|章)|另一个问题", sentence[:55])):
+                break
+            refs.append(ref)
+            end = next_unit["end"]
+            if "谢谢" in sentence or "一会再讲" in sentence:
+                break
+        if len(refs) > 1:
+            result.append(dict(evidence=refs, text=text[unit["start"]:end]))
+    return result
+
+
+def render(chunk, entry, *, compact_tables=False, contextual_ranges=False, preferred_passages=False,
+           extended_context=False):
     import json
 
     def representation(obj):
@@ -300,6 +329,19 @@ def render(chunk, entry, *, compact_tables=False, contextual_ranges=False):
                                     for i, o in entry["objects"].items()])
     if contextual_ranges:
         rendered["relation_windows"] = relation_windows(chunk, entry)
+    if preferred_passages:
+        complete = [unit for unit in rendered["units"] if unit["kind"] == "complete_range"]
+        sentences = [unit for unit in rendered["units"] if unit["kind"] == "text"]
+        endings = {entry["units"][unit["id"]]["end"]: unit["id"] for unit in sentences}
+        continuations = defaultdict(list)
+        for unit in complete:
+            prior = endings.get(entry["units"][unit["id"]]["start"])
+            if prior:
+                continuations[prior].append(unit["id"])
+        rendered = dict(complete_passages=complete, **(rendered | {"units": sentences}),
+                        continuations=dict(continuations))
+    if extended_context:
+        rendered = dict(extended_passages=extended_passages(chunk, entry), **rendered)
     return json.dumps(rendered, ensure_ascii=False, separators=(",", ":"))
 
 

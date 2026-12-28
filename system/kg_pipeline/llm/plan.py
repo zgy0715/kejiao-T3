@@ -105,9 +105,55 @@ class Plan:
     tasks: tuple[Task, ...]
 
 
-def _check_scope(scope, records, chunks):
+DIAGNOSTIC_TRIAL = "diagnostic-trial-1"
+
+
+def diagnostic_trial_bundle(bundle, chunk_ids):
+    """Freeze a source-local subset of an existing trial without claiming full coverage."""
+    scopes = [r for r in bundle if r["record_type"] == "Scope" and r["purpose"] == "trial"]
+    selected = [r for r in bundle if r["record_type"] == "Chunk" and r["chunk_id"] in chunk_ids]
+    sources = {r["source_kind"] for r in selected}
+    if len(scopes) != 1 or len(sources) != 1 or {r["chunk_id"] for r in selected} != set(chunk_ids):
+        raise ValueError("diagnostic trial requires a selected single-source trial subset")
+    old, = scopes
+    source, = sources
+    spans = [(r["asset_id"], span) for r in selected for span in r["source_spans"]]
+    pages = set()
+    segments = set()
+    for asset, span in spans:
+        if source == "ppt":
+            page = span["page_no"]
+            if not any(row["asset_id"] == asset and row["first"] <= page <= row["last"] for row in old["page_ranges"]):
+                raise ValueError("diagnostic page outside existing trial")
+            pages.add((asset, page))
+        else:
+            matches = {s["segment_id"] for r in bundle if r["record_type"] == "LectureMap" for s in r["segments"]
+                       if s["segment_id"] in old["segment_ids"] and s["asset_id"] == asset
+                       and s["start_ms"] <= span["start_ms"] and span["end_ms"] <= s["end_ms"]}
+            if not matches:
+                raise ValueError("diagnostic subtitle outside existing trial")
+            segments.update(matches)
+    records = [r for r in bundle if r["record_type"] != "Scope"
+               and (r["record_type"] != "Chunk" or r["chunk_id"] in chunk_ids)]
+    assets = {r["asset_id"] for r in selected}
+    fields = dict(purpose="trial", segment_ids=sorted(segments),
+                  page_ranges=[dict(asset_id=asset, first=page, last=page) for asset, page in sorted(pages)],
+                  excluded_spans=[r for r in old["excluded_spans"] if r["asset_id"] in assets],
+                  coverage={kind: "partial" if kind == source else "unknown" for kind in ("ppt", "sub")},
+                  basis=f"source-local diagnostic subset of {old['scope_id']}",
+                  manifest_hash=digest(records), development_overlap=True)
+    scope = dict(record_type="Scope", schema_version=old["schema_version"], course_id=old["course_id"],
+                 scope_id=stable_id("scope", old["course_id"], [DIAGNOSTIC_TRIAL, fields]), **fields)
+    return records + [scope]
+
+
+def _check_scope(scope, records, chunks, *, diagnostic=False):
     expected = {"ppt", "sub"}
-    if scope.purpose != "trial":
+    if diagnostic:
+        expected = {k for k, v in scope.coverage.model_dump().items() if v == "partial"}
+        if len(expected) != 1 or set(scope.coverage.model_dump().values()) != {"partial", "unknown"}:
+            raise ValueError("invalid diagnostic trial coverage")
+    elif scope.purpose != "trial":
         fields = scope.model_dump(exclude={"record_type", "schema_version", "course_id", "scope_id"})
         if scope.scope_id != stable_id("scope", scope.course_id, ["frozen-1", fields]):
             raise ValueError("unverified frozen scope")
@@ -152,11 +198,13 @@ def plan_extraction(bundle: list[dict], config: Config, *, render=None, rendered
     if len(scopes) != 1:
         raise ValueError("one scope required")
     scope = scopes[0]
-    if scope.purpose != "trial" and digest([r for r in bundle if r["record_type"] != "Scope"]) != scope.manifest_hash:
+    fields = scope.model_dump(exclude={"record_type", "schema_version", "course_id", "scope_id"})
+    diagnostic = scope.purpose == "trial" and scope.scope_id == stable_id("scope", scope.course_id, [DIAGNOSTIC_TRIAL, fields])
+    if (scope.purpose != "trial" or diagnostic) and digest([r for r in bundle if r["record_type"] != "Scope"]) != scope.manifest_hash:
         raise ValueError("frozen materials changed")
     chunks = sorted((r for r in records if r.record_type == "Chunk"),
                     key=lambda c: (c.source_kind, c.chunk_id))
-    _check_scope(scope, records, chunks)
+    _check_scope(scope, records, chunks, diagnostic=diagnostic)
     course = scope.course_id
     settings = config.model_dump(exclude={"account", "budget_cny"})
     system = GUARD + "\n" + config.prompt
@@ -171,6 +219,9 @@ def plan_extraction(bundle: list[dict], config: Config, *, render=None, rendered
         metadata.update(protocol="frozen-1", purpose=scope.purpose,
                         source_inputs={s: digest([c.model_dump() for c in chunks if c.source_kind == s])
                                        for s in sorted({c.source_kind for c in chunks})})
+    elif diagnostic:
+        metadata.update(protocol=DIAGNOSTIC_TRIAL, purpose="trial",
+                        source_inputs={chunks[0].source_kind: digest([c.model_dump() for c in chunks])})
     if rendered is not None:
         if render is not None or set(rendered) != {c.chunk_id for c in chunks}:
             raise ValueError("invalid rendered input manifest")
