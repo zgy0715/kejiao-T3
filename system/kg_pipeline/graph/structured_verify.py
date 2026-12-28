@@ -9,8 +9,10 @@ from ..llm.engine import ProviderError
 from ..llm.plan import GUARD, digest
 from ..preparation.segments import trace
 from .extraction import (COMPLETION_SELECTION_POLICY, INDEPENDENT_SELECTION_POLICY, RELATION_EXTRACTION_PROMPT,
+                         QUALITY_SELECTION_POLICY, QUALITY_TEACHING_PROMPT, QUALITY_RELATION_PROMPT,
                          TEACHING_PROMPT, Citation, locate)
 from .independent_reply import select_name, select_primary
+from .quality_reply import span_units
 from .snapshot import supported
 from .structured import POLICY, stable_object_context, validate_entry
 from .structured_reply import NamedStructuredDetail, _selection, inspect_role
@@ -36,10 +38,11 @@ def _verify(graph):
     receipt = audit["structured_input"]
     metadata, entries = receipt["plan_metadata"], receipt["chunks"]
     selection_policy = metadata.get("structured_selection_policy")
-    if selection_policy not in (None, INDEPENDENT_SELECTION_POLICY, COMPLETION_SELECTION_POLICY):
+    if selection_policy not in (None, INDEPENDENT_SELECTION_POLICY, COMPLETION_SELECTION_POLICY, QUALITY_SELECTION_POLICY):
         raise ValueError("unknown structured selection policy")
-    completion = selection_policy == COMPLETION_SELECTION_POLICY
-    independent = selection_policy in (INDEPENDENT_SELECTION_POLICY, COMPLETION_SELECTION_POLICY)
+    quality = selection_policy == QUALITY_SELECTION_POLICY
+    completion = selection_policy in (COMPLETION_SELECTION_POLICY, QUALITY_SELECTION_POLICY)
+    independent = selection_policy == INDEPENDENT_SELECTION_POLICY or completion
     if (snap["policy_version"] != "source-2" or receipt["policy"] != POLICY
             or set(entries) != set(chunks) or digest(entries) != receipt["sources"][source]
             or digest([POLICY, receipt["sources"]]) != receipt["manifest_hash"]
@@ -63,8 +66,10 @@ def _verify(graph):
     lanes = {}
     if completion:
         inputs = metadata["extraction_inputs"]
-        if (metadata["prompt_hash"] != sha256((GUARD + "\n" + TEACHING_PROMPT).encode()).hexdigest()
-                or metadata["relation_extraction_prompt_hash"] != sha256((GUARD + "\n" + RELATION_EXTRACTION_PROMPT).encode()).hexdigest()
+        teaching_prompt = QUALITY_TEACHING_PROMPT if quality else TEACHING_PROMPT
+        relation_prompt = QUALITY_RELATION_PROMPT if quality else RELATION_EXTRACTION_PROMPT
+        if (metadata["prompt_hash"] != sha256((GUARD + "\n" + teaching_prompt).encode()).hexdigest()
+                or metadata["relation_extraction_prompt_hash"] != sha256((GUARD + "\n" + relation_prompt).encode()).hexdigest()
                 or any(set(inputs[c]) != {"teaching", "relations"} or len(set(inputs[c].values())) != 2 for c in chunks)):
             raise ValueError("independent extraction input lanes differ")
         expected = {(run, cid, body_hash) for run in runs for cid in chunks for body_hash in inputs[cid].values()}
@@ -122,6 +127,8 @@ def _verify(graph):
             if key in local_ids or not re.fullmatch(r"M[1-9][0-9]*", row["local_id"]):
                 raise ValueError("independent local endpoint identity differs")
             local_ids.add(key)
+            if quality and len(row["name_selected_units"]) != 1:
+                raise ValueError("compact name selection must use one anchor")
             name_text, _ = prove(dict(chunk_id=row["chunk_id"], selected_units=row["name_selected_units"],
                                       object_refs=[], evidence_id=row["name_evidence_id"]))
             if name_text != select_name(chunk, entry["offsets"], entry, row["clean_name"], row["name_selected_units"]):
@@ -179,6 +186,11 @@ def _verify(graph):
                     or bool(row["condition"]) != (row["condition_status"] == "explicit")):
                 raise ValueError("independent relationship request or condition differs")
             request_edges[rid].append(row)
+        if quality:
+            if (row["selected_units"] != span_units(entries[row["chunk_id"]], row["span_ref"]) + row["object_refs"]
+                    or row["basis"] != text["quote"]
+                    or any(item_rows[row[end]]["clean_name"] not in text["quote"] for end in ("head", "tail"))):
+                raise ValueError("compact relation span differs from selected original")
         h, t = head["concept_id"], tail["concept_id"]
         if h and t and h != t:
             grouped[relation_key(h, row["type"], t)].append(row)

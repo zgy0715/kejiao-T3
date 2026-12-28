@@ -3,6 +3,7 @@
 from hashlib import sha256
 from collections import defaultdict
 from pathlib import Path
+import re
 from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
@@ -262,7 +263,25 @@ def validate_input(bundle, offsets, prepared):
         validate_entry(prepared["chunks"][cid], chunk, assets[chunk["asset_id"]], offsets[cid])
 
 
-def render(chunk, entry, *, compact_tables=False):
+def relation_windows(chunk, entry):
+    """Suggest explicit contiguous ranges around a referring sentence, without selecting evidence."""
+    text = chunk["text"]
+    units = sorted(((ref, unit) for ref, unit in entry["units"].items() if unit["kind"] == "text"),
+                   key=lambda pair: pair[1]["start"])
+    complete = [unit for unit in entry["units"].values() if unit["kind"] == "complete_range"]
+    pattern = r"^\s*(?:(?:那么|所以|因此|然后|而|接下来|这里|同时)[，、：:\s]*){0,2}(?:它|其|该|这个|这种|这类|这样|上述|this\b|that\b|it\b)"
+    ranges = []
+    for i, (ref, unit) in enumerate(units):
+        if i == 0 or not re.match(pattern, text[unit["start"]:unit["end"]], re.I):
+            continue
+        previous = units[i - 1][1]["start"]
+        start = max((row["start"] for row in complete if row["end"] == unit["start"]), default=previous)
+        first = next(key for key, row in units[:i] if row["start"] <= start < row["end"])
+        ranges.append(f"{first}:{ref}")
+    return ranges
+
+
+def render(chunk, entry, *, compact_tables=False, contextual_ranges=False):
     import json
 
     def representation(obj):
@@ -275,11 +294,13 @@ def render(chunk, entry, *, compact_tables=False):
         return value
 
     text = chunk["text"]
-    return json.dumps(dict(units=[dict(id=i, kind=u["kind"], text=text[u["start"]:u["end"]])
+    rendered = dict(units=[dict(id=i, kind=u["kind"], text=text[u["start"]:u["end"]])
                                  for i, u in entry["units"].items()],
                            objects=[dict(id=i, kind=o["kind"], representation=representation(o))
-                                    for i, o in entry["objects"].items()]),
-                      ensure_ascii=False, separators=(",", ":"))
+                                    for i, o in entry["objects"].items()])
+    if contextual_ranges:
+        rendered["relation_windows"] = relation_windows(chunk, entry)
+    return json.dumps(rendered, ensure_ascii=False, separators=(",", ":"))
 
 
 def stable_object_context(rows, entries):

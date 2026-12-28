@@ -179,9 +179,10 @@ def object_review(chunk, offsets, entry, raw, names):
                 literal=literal, cells=cells, calculation=calculation, filter=filtered, qualification="pending_review")
 
 
-def check_teaching(chunk, offsets, entry, data):
+def check_teaching(chunk, offsets, entry, data, *, single_name_anchor=False):
     envelope = TeachingEnvelope.model_validate(data)
-    checked = check_independent(chunk, offsets, entry, dict(items=envelope.items, relations=[]))
+    checked = check_independent(chunk, offsets, entry, dict(items=envelope.items, relations=[]),
+                                single_name_anchor=single_name_anchor)
     result = CompletionExtraction(**checked.model_dump())
     for i, raw in enumerate(envelope.relations):
         reject(result, "relation", i, raw, ProviderError("wrong_extraction_lane"))
@@ -197,6 +198,18 @@ def check_teaching(chunk, offsets, entry, data):
         except (ValidationError, ProviderError) as exc:
             reject(result, "object_review", i, raw, exc)
     return result
+
+
+def qualified_relation(chunk, offsets, entry, raw, endpoints):
+    row = RelationCandidate.model_validate(raw)
+    if row.polarity != "positive":
+        raise ProviderError("nonpositive_relation")
+    if bool(row.condition.strip()) != (row.condition_status == "explicit"):
+        raise ProviderError("condition_status_mismatch")
+    original = row.model_dump(exclude={"condition_status", "polarity"})
+    _, edge = check_relation(chunk, offsets, entry, original, endpoints)
+    return CompletionEdge(**edge.model_dump(), head_ref=row.head, tail_ref=row.tail,
+                          condition_status=row.condition_status, polarity=row.polarity)
 
 
 def check_relations(chunk, offsets, entry, data):
@@ -225,15 +238,7 @@ def check_relations(chunk, offsets, entry, data):
     endpoints = {item.local_id: i for i, item in enumerate(result.items)}
     for i, raw in enumerate(envelope.relations):
         try:
-            row = RelationCandidate.model_validate(raw)
-            if row.polarity != "positive":
-                raise ProviderError("nonpositive_relation")
-            if bool(row.condition.strip()) != (row.condition_status == "explicit"):
-                raise ProviderError("condition_status_mismatch")
-            original = row.model_dump(exclude={"condition_status", "polarity"})
-            _, edge = check_relation(chunk, offsets, entry, original, endpoints)
-            result.relations.append(CompletionEdge(**edge.model_dump(), head_ref=row.head, tail_ref=row.tail,
-                                                   condition_status=row.condition_status, polarity=row.polarity))
+            result.relations.append(qualified_relation(chunk, offsets, entry, raw, endpoints))
         except (ValidationError, ProviderError) as exc:
             reject(result, "relation", i, raw, exc)
     return result

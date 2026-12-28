@@ -82,7 +82,7 @@ def select_primary(chunk, offsets, entry, name, name_literal, name_refs, primary
     return literal, objects, selected, role, diagnostics, error
 
 
-def check_independent(chunk, offsets, entry, data):
+def check_independent(chunk, offsets, entry, data, *, single_name_anchor=False):
     proposed = Envelope.model_validate(data)
     result = IndependentExtraction(items=[], relations=[], candidate_rejections=[])
     endpoints = {}
@@ -99,6 +99,8 @@ def check_independent(chunk, offsets, entry, data):
             row = NamedIndependentItem.model_validate(raw)
             if counts[row.id] != 1:
                 raise ProviderError("duplicate_endpoint_id")
+            if single_name_anchor and len(row.name_evidence) != 1:
+                raise ProviderError("single_name_anchor_required")
             name_literal = select_name(chunk, offsets, entry, row.name, row.name_evidence)
         except (ValidationError, ProviderError) as exc:
             reject("item", index, raw, exc)

@@ -6,8 +6,8 @@ import re
 from ..contracts import stable_id, relation_key
 from ..llm.plan import digest
 from ..preparation.segments import trace
-from .extraction import (COMPLETION_VERSION, COURSE_MAPPING_VERSIONS, INDEPENDENT_VERSIONS,
-                         STRUCTURED_VERSIONS, Citation, locate)
+from .extraction import (COMPLETION_VERSIONS, COURSE_MAPPING_VERSIONS, INDEPENDENT_VERSIONS,
+                         QUALITY_VERSION, STRUCTURED_VERSIONS, Citation, locate)
 from .names import candidates, freeze, normalize
 
 
@@ -36,7 +36,7 @@ class Source:
         self.items = {}
         self.edges = []
         self.audit = dict(items=[], edges=self.edges, excluded=[], stages={}, judgments={}, naming={})
-        if self.prompt_version == COMPLETION_VERSION:
+        if self.prompt_version in COMPLETION_VERSIONS:
             self.audit["extraction_receipts"] = {}
         self.structured_entries = {}
         if self.prompt_version in STRUCTURED_VERSIONS:
@@ -112,7 +112,7 @@ class Source:
                     name_selected_units=item.name_selected_units,
                     primary_selected_units=item.primary_selected_units, primary_error=item.primary_error,
                     primary_evidence_id=proof["evidence_id"] if item.primary_selected_units and not item.primary_error else None)
-            if self.prompt_version == COMPLETION_VERSION:
+            if self.prompt_version in COMPLETION_VERSIONS:
                 self.audit["items"][-1].update(request_id=task.request_id)
             local.append(mid)
         for edge in result.relations:
@@ -124,8 +124,10 @@ class Source:
                            selected_units=edge.selected_units)
             if self.prompt_version in INDEPENDENT_VERSIONS:
                 row.update(head_ref=edge.head_ref, tail_ref=edge.tail_ref)
-            if self.prompt_version == COMPLETION_VERSION:
+            if self.prompt_version in COMPLETION_VERSIONS:
                 row.update(request_id=task.request_id, condition_status=edge.condition_status, polarity=edge.polarity)
+            if self.prompt_version == QUALITY_VERSION:
+                row["span_ref"] = edge.span_ref
             if self.prompt_version in COURSE_MAPPING_VERSIONS and edge.type == "contains":
                 child = re.escape(result.items[edge.head].name)
                 parent = re.escape(result.items[edge.tail].name)
@@ -135,10 +137,10 @@ class Source:
                     row["raw_endpoints"] = [row["head"], row["tail"]]
                     row["head"], row["tail"] = row["tail"], row["head"]
                     row["direction_basis"] = "explicit_subclass_phrase"
-                    if self.prompt_version == COMPLETION_VERSION:
+                    if self.prompt_version in COMPLETION_VERSIONS:
                         row["head_ref"], row["tail_ref"] = row["tail_ref"], row["head_ref"]
             self.edges.append(row)
-        if self.prompt_version == COMPLETION_VERSION:
+        if self.prompt_version in COMPLETION_VERSIONS:
             from .completion_reply import coverage
             reviews = [dict(review, evidence_id=citation(Citation.model_validate(review["literal"]))["evidence_id"]
                             if review["literal"] else None,

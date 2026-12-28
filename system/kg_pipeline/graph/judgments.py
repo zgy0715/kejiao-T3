@@ -9,7 +9,8 @@ from ..contracts.base import Model, Text
 from ..llm import replay
 from ..llm.engine import ProviderError
 from ..llm.plan import GUARD, Plan, Task, digest
-from .extraction import COMPLETION_VERSION, COURSE_MAPPING_VERSIONS, NUMBERED_VERSIONS, STRUCTURED_VERSIONS, RULES
+from .extraction import (COMPLETION_VERSIONS, COURSE_MAPPING_VERSIONS, NUMBERED_VERSIONS,
+                         QUALITY_VERSION, STRUCTURED_VERSIONS, RULES)
 
 POLICY = "source-1"
 STRUCTURED_POLICY = "source-2"
@@ -108,11 +109,15 @@ def judgment_plan(cfg, context, source, stage, objects, version, *, relation_pro
         prompt += ("structured_evidence 是原句编号关联的同源对象表示。"
                    "核对原句与对象的共同依据，不能将对象中的代码变量或物理连线自行当成概念关系。"
                    "保留原句所限定的条件，不能省略或自行增加。")
-    if cfg.prompt_version == COMPLETION_VERSION and stage == "relation":
+    if cfg.prompt_version in COMPLETION_VERSIONS and stage == "relation":
         prompt += ("condition 为空只表示原文未说明条件，不可解读为无条件成立。"
                    "判定该条件是否确实适用于当前两端关系；例题筛选值、结果、关系用途本身不是通用适用条件。"
                    "显式否定、不适用或相反方向判 contradict；仅有对象共现、箭头及假设而无明确肯定关系判 insufficient。"
                    "不能以同片段其他关系或同义概念补足本条原文的缺失。")
+    if cfg.prompt_version == QUALITY_VERSION and stage == "relation":
+        prompt += ("原文中的分类引导语与具体类别、结构定义与实际组成部分可共同提供依据。"
+                   "若相邻句包含明确的方法名称、被指代对象及其使用场景，须按照完整连续区间判断。"
+                   "仅列出术语、同义名称、语法形式、单方属性或操作结果仍不足。")
     prompt += '只输出 JSON {"verdict":"标签","reason":"简短依据","evidence_ids":["所给原句ID"]}。'
     metadata = dict(context, source_kind=source, stage=stage, version=version,
                     prompt_hash=hashlib.sha256(prompt.encode()).hexdigest(),
@@ -120,8 +125,8 @@ def judgment_plan(cfg, context, source, stage, objects, version, *, relation_pro
     common = {k: metadata[k] for k in ("course_id", "scope_id", "experiment_id", "group_no",
                                        "prompt_hash", "config_hash", "model", "policy_version")}
     tasks = []
-    request_context = digest(context) if cfg.prompt_version == COMPLETION_VERSION else context
-    if cfg.prompt_version == COMPLETION_VERSION:
+    request_context = digest(context) if cfg.prompt_version in COMPLETION_VERSIONS else context
+    if cfg.prompt_version in COMPLETION_VERSIONS:
         metadata["context_binding"] = "digest-1"
     for key, data in sorted(objects.items()):
         refs = sorted(data["evidence"])
