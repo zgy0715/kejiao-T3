@@ -51,7 +51,7 @@ $demo = (& $python -m kg_pipeline llm demo | ConvertFrom-Json)
 
 ## 教学内容增量估价
 
-[教学讲解方案](TEACHING_CONTENT.md)将原图讲解资格、撰写和事实核验分开。以下只说明如何使用现有估算项，未接入自动生成流水线。
+[教学讲解方案](TEACHING_CONTENT.md)将原图讲解资格、撰写和事实核验分开。Phase 7.5.5 提供 `teaching-content targets/estimate/run/replay/verify`，按发布对象规划生成任务及最多五条事实的三次独立判断；生成后按实际送审数量执行，使用同一账户的预算控制及复用回执。
 
 - `explanation` 统计分源图中概念是否有独立讲解的判断对象，不能代替对新写句子的核验。
 - `card_generation` 填实际计划的生成请求次数。若整理事实也需推理，分列其次数并计入对应请求总量。复用合格原文、确定性排版与本地执行演示无需生成请求。

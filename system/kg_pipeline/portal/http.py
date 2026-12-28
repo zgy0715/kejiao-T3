@@ -4,7 +4,7 @@ from flask import Blueprint, abort, request
 
 from ..llm.storage import load
 from .cards import positions
-from .query import evidence, filtered, number, page, search
+from .query import evidence, filtered, number, page, relation_proofs, search
 from .release import current, read
 
 
@@ -33,8 +33,14 @@ def metadata(bundle, data=None):
                     or not all(isinstance(v, str) and v.strip() for v in notes.values())):
                 raise ValueError("invalid trial annotations")
     chunks = {r["chunk_id"] for r in bundle["records"] if r["record_type"] == "Chunk"}
-    return dict(release, views=views, chapters=snap["chapter_ids"], redirects=report["redirects"],
-                chunk_count=len(chunks), trial_notes=notes)
+    result = dict(release, views=views, chapters=snap["chapter_ids"], redirects=report["redirects"],
+                  chunk_count=len(chunks), trial_notes=notes)
+    if data is not None:
+        from .lecture import local_lesson
+        lesson = local_lesson(data, release["release_id"])
+        if lesson:
+            result["lecture_title"] = lesson.title
+    return result
 
 
 def select(root, args):
@@ -210,6 +216,28 @@ def portal(data, answer, validate, similarity, questions=None):
         matches = search(bundle, nodes, request.args, info["view"])
         return dict(info, **page(matches, info, request.args, "search"))
 
+    @api.get("/lecture-map")
+    @api.get("/lecture-reading")
+    def lecture():
+        from .lecture import LectureReader, local_lesson
+        from ..teaching.edition import read_edition
+
+        bundle, info = select(root, request.args)
+        lesson = local_lesson(data, info["release_id"], request.args.get("lesson_id"))
+        if lesson is None:
+            if request.path.endswith("reading"):
+                abort(404)
+            return dict(info, available=False)
+        merged_nodes, merged_edges = graph_data(bundle, "merged")
+        reader = LectureReader(bundle, lesson, merged_nodes, merged_edges, metadata(bundle, data)["trial_notes"],
+                               read_edition(data,info["release_id"]))
+        nodes, edges = graph_data(bundle, info["view"])
+        if request.path.endswith("reading"):
+            return dict(info, **reader.reading(info["view"], nodes, edges, request.args.get("concept_id"),
+                                                request.args.get("relation_id")))
+        return dict(info, available=True, layout=reader.layout(info["view"], nodes, edges),
+                    total_nodes=len(nodes), total_edges=len(edges))
+
     @api.get("/graph")
     @api.get("/node")
     @api.get("/concepts/<cid>")
@@ -276,13 +304,7 @@ def portal(data, answer, validate, similarity, questions=None):
         bundle, info = select(root, request.args)
         for edge in bundle["report"]["edges"]:
             if edge["id"] == rid:
-                items = [
-                    dict(item, condition=g["condition"])
-                    for s in edge["sources"]
-                    if info["view"] in ("merged", s["source"])
-                    for g in s["groups"]
-                    for item in evidence(bundle, g["evidence_ids"], s["source"])
-                ]
+                items = relation_proofs(bundle, edge, info["view"])
                 if items:
                     candidate = next(
                         (

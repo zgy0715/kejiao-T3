@@ -2,6 +2,8 @@ import { createRoot } from 'react-dom/client'
 import { StrictMode } from 'react'
 import { useData, courseName, url, pin, type Graph, type Meta } from './api'
 import { Learn } from './Learn'
+import { LecturePage } from './LecturePage'
+import type { LectureMapResult } from './lecture-types'
 import { Research } from './Research'
 import { Ask } from './Sources'
 import { Materials } from './Materials'
@@ -14,6 +16,8 @@ const query = new URLSearchParams(location.search)
 const route = location.pathname
 function Course({ meta }: { meta: Meta }) {
   const { data, error } = useData<Graph>(url('/api/graph', pin(meta)))
+  const lessonEnabled = route !== '/insights' && route !== '/ask' && query.get('layout') !== 'classic'
+  const lesson = useData<LectureMapResult>(lessonEnabled ? url('/api/lecture-map',pin(meta)) : null)
   if (!data) return <p className="reader">{error || '正在读取课程…'}</p>
   if (route === '/insights') return <Research meta={meta} graph={data} />
   if (route === '/ask') {
@@ -25,7 +29,9 @@ function Course({ meta }: { meta: Meta }) {
       <p className="reader">请从知识点进入问答。</p>
     )
   }
-  return <Learn meta={meta} all={data} />
+  if (lessonEnabled && !lesson.data && !lesson.error) return <p className="reader">正在读取讲次布局…</p>
+  if (lesson.data?.available) return <LecturePage meta={meta} all={data} initialMap={lesson.data}/>
+  return <>{lesson.error && <p className="reader">本讲重点图布局暂不可用，可使用原学习页。</p>}<Learn meta={meta} all={data} /></>
 }
 
 function App() {
@@ -84,7 +90,7 @@ function App() {
                 <option key={c.release_id} value={c.release_id}>
                   {courseName(c)} · {c.purpose === 'experiment' ? '实验 ' : c.purpose === 'learning' ? '学习 ' : '试跑 '}
                   {!current.includes(c) && '历史 '}
-                  {c.scope_id.endsWith('demo')
+                  {c.lecture_title ? `${c.lecture_title} · ${c.chunk_count} 个片段` : c.scope_id.endsWith('demo')
                     ? (c.scope_id.endsWith(':search-demo')?'查找样例 ':'合成小图 ') + c.release_id.slice(-5)
                     : c.chunk_count + ' 个片段 · ' + (Object.keys(c.trial_notes).length ? '待复核 ' : '') + c.release_id.slice(-6)}
                 </option>

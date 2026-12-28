@@ -97,6 +97,9 @@ def test_context_relations_remain_independent_and_replayable(tmp_path):
     assert len(reviews) == 3 and rounds == {"relations": 3, "teaching": 3}
     assert updated["graphs"]["ppt"]["counts"] == graph["counts"]
     assert verify_graph(updated["graphs"]["ppt"])["policy_version"] == "source-2"
+    from kg_pipeline.research import analyze
+    report = analyze(updated["graphs"]["ppt"])
+    assert len(report["nodes"]) == 2 and len(report["edges"]) == 1 and report["comparison"] is None
     assert build(bundle, CONTEXT, lexicon, output, offsets=offsets, structured=frozen)["graphs"] == result["graphs"]
     forged = deepcopy(graph)
     forged["audit"]["edges"][0]["span_ref"] = "T1:T4"

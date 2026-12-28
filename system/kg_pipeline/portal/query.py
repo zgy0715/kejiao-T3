@@ -128,3 +128,14 @@ def evidence(bundle, ids, view):
         if item not in items:
             items.append(item)
     return items
+
+
+def relation_proofs(bundle, edge, view):
+    """Resolve the original support and conditions of a relation for the selected source."""
+    return [
+        dict(item, condition=group["condition"])
+        for source in edge["sources"]
+        if view in ("merged", source["source"])
+        for group in source["groups"]
+        for item in evidence(bundle, group["evidence_ids"], source["source"])
+    ]

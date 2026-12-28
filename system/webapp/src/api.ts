@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 
 export type View = 'ppt' | 'sub' | 'merged'
 export type Meta = {
+  lecture_title?: string
   chunk_count: number
   trial_notes: Record<string, string>
   course_id: string
@@ -42,6 +43,8 @@ export type Graph = {
   truncated: boolean
 }
 export type Target = { lecture: string; entry_id: string; video_asset_id: string; play_ms: number }
+export type SourceSpan = { start: number; end: number; page_no?: number; entry_id?: string; start_ms?: number; end_ms?: number }
+export type SourceExcerpt = SourceSpan & { original_text: string }
 export type Proof = {
   source: string
   quote: string
@@ -53,7 +56,8 @@ export type Proof = {
   preview_ids: Record<string, string>
   original_id: string | null
   targets: Target[]
-  context: { original_text: string }[]
+  original_spans: SourceSpan[]
+  context: SourceExcerpt[]
 }
 export type Detail = {
   node: Concept

@@ -1,6 +1,6 @@
 """Read verified source snapshots. Never combine extraction votes across sources."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from ..contracts import relation_key, stable_id, validate_bundle
 from ..graph.cli import verify_graph
@@ -32,7 +32,13 @@ class Input:
         self.chunks = self.index("Chunk", "chunk_id")
         planned = {(run, chunk) for run in self.runs for chunk in self.chunks}
         actual = [(r["run_id"], r["object_key"]) for r in self.rows["Request"] if r["run_id"]]
-        if (not planned or set(actual) != planned or len(actual) != len(planned)
+        # Source verification has already matched every lane to its exact request hash.
+        from ..graph.extraction import (COMPLETION_SELECTION_POLICY, QUALITY_SELECTION_POLICY,
+                                        CONTEXT_SELECTION_POLICY, CONTINUATION_SELECTION_POLICY)
+        policy = self.audit.get("structured_input",{}).get("plan_metadata",{}).get("structured_selection_policy")
+        lanes = 2 if policy in {COMPLETION_SELECTION_POLICY,QUALITY_SELECTION_POLICY,
+                                CONTEXT_SELECTION_POLICY,CONTINUATION_SELECTION_POLICY} else 1
+        if (not planned or Counter(actual) != Counter({pair:lanes for pair in planned})
                 or set(self.runs) != set(self.snap["run_ids"])
                 or any(r["status"] != "complete" for r in self.rows["Request"])
                 or any(len(d["votes"]) != 3 or not d["verdict"] for d in self.decisions.values())):

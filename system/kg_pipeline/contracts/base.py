@@ -14,7 +14,7 @@ CoverageState = Literal["complete", "partial", "unknown", "failed"]
 Round = Annotated[int, Field(ge=1, le=3)]
 State = Literal["pending", "running", "complete", "failed", "incomplete", "cancelled"]
 Stage = Literal["extraction", "synonym", "explanation", "relation", "fact", "x01",
-                "answer_generation", "answer_validation"]
+                "card_generation", "answer_generation", "answer_validation"]
 
 
 def timestamp(value: str) -> str:

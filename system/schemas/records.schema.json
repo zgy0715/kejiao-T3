@@ -720,6 +720,7 @@
             "relation",
             "fact",
             "x01",
+            "card_generation",
             "answer_generation",
             "answer_validation"
           ],
@@ -1864,6 +1865,7 @@
             "relation",
             "fact",
             "x01",
+            "card_generation",
             "answer_generation",
             "answer_validation"
           ],

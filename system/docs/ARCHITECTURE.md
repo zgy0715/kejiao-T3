@@ -73,7 +73,7 @@ Phase 7.5.3C.1 [独立取证](INDEPENDENT_EVIDENCE.md)将本轮名称锚点、�
 
 Phase 7.5.3C.2/C.3 [后端收尾](EXTRACTION_COMPLETION.md)新增 graph-6.3 的讲解与对象检查、独立关系请求。`completion_reply` 核验两类请求的证据资格、对象选择和表格复算，`source` 保存请求级审计，`structured_verify` 从冻结输入复核对象、请求及严格三轮结果。
 
-当前 `portal.cards.materialize` 从共识原句构造学习卡，`portal.query` 和 HTTP 层按发布包返回可见内容。保留这一原文路径，作为历史发布的读取方式和新讲解失败时的回退。下列扩展见[教学内容设计](TEACHING_CONTENT.md)，尚未实现。
+`portal.cards.materialize` 从共识原句构造学习卡，`portal.query` 和 HTTP 层按发布包返回可见内容。Phase 7.5.5 的 `teaching.edition` 从合格原文生成教学事实，通过 `card_generation` 与 `fact` 任务执行独立撰写及每条事实的三次复核。出版时独立校验重放、绑定图谱发布并更新讲解版本指针；`portal.lecture` 读取并按当前来源组织已通过的事实，原文路径用于历史发布与未覆盖的对象。下列架构的专用示例、跨讲组装及依赖管理仍需扩展验证，见[教学内容设计](TEACHING_CONTENT.md)。
 
 ```text
 最终分源快照 + 课程身份映射

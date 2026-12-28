@@ -48,6 +48,8 @@ type AtlasProps = {
   pick: (id: string) => void
   inspect: (e: Edge) => void
   selected?: string
+  focusNode?: string
+  focusEdge?: string
   notes?: Record<string, string>
   branches?: boolean
   network?: boolean
@@ -114,12 +116,24 @@ function Branches({graph, center, pick, inspect, notes, selected, branches}:Atla
   </div>
 }
 
-function Network({ graph, center, pick, inspect, selected, notes }: AtlasProps) {
+function Network({ graph, center, pick, inspect, selected, notes, focusNode, focusEdge }: AtlasProps) {
   const ref = useRef<HTMLDivElement>(null)
   const actions = useRef({ pick, inspect })
   actions.current = { pick, inspect }
   const [reset, redraw] = useState(0)
   const chart = useRef<ReturnType<typeof init>>()
+  const focus = useRef({node:focusNode,edge:focusEdge})
+  focus.current = {node:focusNode,edge:focusEdge}
+  const highlight = () => {
+    const instance = chart.current
+    if (!instance || instance.isDisposed()) return
+    instance.dispatchAction({type:'downplay',seriesIndex:0})
+    const node = graph.nodes.findIndex(n=>n.id===focus.current.node)
+    const edge = graph.edges.findIndex(e=>e.id===focus.current.edge)
+    if (node>=0) instance.dispatchAction({type:'highlight',seriesIndex:0,dataType:'node',dataIndex:node})
+    if (edge>=0) instance.dispatchAction({type:'highlight',seriesIndex:0,dataType:'edge',dataIndex:edge})
+  }
+  useEffect(()=>{ if(focusNode || focusEdge) highlight(); else if(chart.current && !chart.current.isDisposed()) chart.current.dispatchAction({type:'downplay',seriesIndex:0}) },[focusNode,focusEdge,graph])
   useEffect(() => {
     const instance = init(ref.current!, undefined, { renderer: 'svg' })
     chart.current = instance
@@ -264,6 +278,7 @@ function Network({ graph, center, pick, inspect, selected, notes }: AtlasProps) 
         },
         true,
       )
+      if (focus.current.node || focus.current.edge) highlight()
     }
     instance.on('click', (p) => {
       if (p.dataType === 'edge') actions.current.inspect(links[p.dataIndex])

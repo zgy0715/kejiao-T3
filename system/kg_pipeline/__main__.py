@@ -11,6 +11,7 @@ def main(argv: list[str] | None = None) -> int:
     from .llm.cli import dispatch, register
     from .graph import cli as graph
     from .research import cli as research
+    from .teaching import cli as teaching_content
 
     parser = argparse.ArgumentParser(prog="python -m kg_pipeline", description="Course graph toolkit")
     parser.add_argument("--version", action="version", version=VERSION)
@@ -38,6 +39,7 @@ def main(argv: list[str] | None = None) -> int:
     register(commands)
     graph.register(commands)
     research.register(commands)
+    teaching_content.register(commands)
     publish = commands.add_parser("publish", help="Verify and publish an offline research package")
     publish.add_argument("directory", type=Path)
     publish.add_argument("--review", type=Path)
@@ -104,6 +106,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "research":
             return research.dispatch(args, settings.data_dir)
+        if args.command == "teaching-content":
+            return teaching_content.dispatch(args,settings.data_dir)
         if args.command == "graph":
             return graph.dispatch(args, settings.data_dir)
         if args.command == "llm":

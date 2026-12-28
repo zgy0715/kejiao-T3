@@ -18,6 +18,7 @@ TASKS = {
     "synonym": "核对两个名称在各自原句中是否同义且粒度相同。上下位不同义。输出 same、different 或 uncertain。同义必须引用双方。",
     "explanation": "判断原句是否独立讲清指定概念是什么、怎么做或为何成立。仅提名、属性、孤立步骤或对象不明均不足。核对必要条件和归名依据。",
     "relation": "核对两端身份、类型、方向及所给适用条件。只认原文，不能用候选说明作证。" + RULES,
+    "fact": "独立核对当前单条教学陈述。只根据本次给出的原句判断对象身份、实际含义、步骤、条件、数量及方向；若涉及关系，还须直接支持该边及具体限定条件。缺少必要前提、仅提名、夸大意义、错误推断、原文转写歧义均不能支持。允许原句有口语或措辞差异，但语义和限定必须一致。只引用完整支持本条陈述的原句，不从其他学习卡、常识或另一来源补证。",
 }
 
 
@@ -70,7 +71,7 @@ def judgment_plan(cfg, context, source, stage, objects, version, *, relation_pro
     if relation_prompt not in {"original", "direction-2", "direction-3", "direction-4"}:
         raise ValueError("unknown relation prompt")
     prompt = GUARD + "\n" + TASKS[stage]
-    short = cfg.prompt_version in NUMBERED_VERSIONS
+    short = cfg.prompt_version in NUMBERED_VERSIONS or stage == "fact"
     if short:
         prompt += "原句编号限本次 evidence 中的键（如 E1）。依据不足时用空数组。"
         if stage == "relation" and relation_prompt not in {"direction-3", "direction-4"}:
@@ -126,12 +127,13 @@ def judgment_plan(cfg, context, source, stage, objects, version, *, relation_pro
     prompt += '只输出 JSON {"verdict":"标签","reason":"简短依据","evidence_ids":["所给原句ID"]}。'
     metadata = dict(context, source_kind=source, stage=stage, version=version,
                     prompt_hash=hashlib.sha256(prompt.encode()).hexdigest(),
-                    policy_version=STRUCTURED_POLICY if cfg.prompt_version in STRUCTURED_VERSIONS else POLICY, objects=objects)
+                    policy_version="teaching-fact-1" if stage == "fact" else
+                    STRUCTURED_POLICY if cfg.prompt_version in STRUCTURED_VERSIONS else POLICY, objects=objects)
     common = {k: metadata[k] for k in ("course_id", "scope_id", "experiment_id", "group_no",
                                        "prompt_hash", "config_hash", "model", "policy_version")}
     tasks = []
-    request_context = digest(context) if cfg.prompt_version in COMPLETION_VERSIONS else context
-    if cfg.prompt_version in COMPLETION_VERSIONS:
+    request_context = digest(context) if cfg.prompt_version in COMPLETION_VERSIONS or stage == "fact" else context
+    if cfg.prompt_version in COMPLETION_VERSIONS or stage == "fact":
         metadata["context_binding"] = "digest-1"
     for key, data in sorted(objects.items()):
         refs = sorted(data["evidence"])
