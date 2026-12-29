@@ -64,6 +64,7 @@ body:has(.lecture-page) .trial { color: #935e20; border-color: #ebd5b5; backgrou
   border-block:1px solid var(--border); isolation:isolate;
 }
 .lesson-plot.compact { height:var(--compact-height); }
+.lesson-plot.chapter:not(.compact) { height:clamp(580px, calc(100dvh - 200px), 700px); }
 .lesson-zone { position:absolute; border-radius:25px; background:color-mix(in srgb,var(--tone) 5%,white); border:1px solid color-mix(in srgb,var(--tone) 16%,white); pointer-events:none; }
 .lesson-zone h3 { position:absolute; left:18px; top:12px; color:var(--tone); font-size:14px; font-weight:680; }
 .lesson-zone > small { position:absolute; left:16px; top:43px; }

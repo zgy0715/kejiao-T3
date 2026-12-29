@@ -219,7 +219,7 @@ def portal(data, answer, validate, similarity, questions=None):
     @api.get("/lecture-map")
     @api.get("/lecture-reading")
     def lecture():
-        from .lecture import LectureReader, local_lesson
+        from .lecture import LectureReader, local_lesson, local_teaching_notes
         from ..teaching.edition import read_edition
 
         bundle, info = select(root, request.args)
@@ -229,8 +229,9 @@ def portal(data, answer, validate, similarity, questions=None):
                 abort(404)
             return dict(info, available=False)
         merged_nodes, merged_edges = graph_data(bundle, "merged")
+        edition = read_edition(data,info["release_id"])
         reader = LectureReader(bundle, lesson, merged_nodes, merged_edges, metadata(bundle, data)["trial_notes"],
-                               read_edition(data,info["release_id"]))
+                               edition, local_teaching_notes(data,edition))
         nodes, edges = graph_data(bundle, info["view"])
         if request.path.endswith("reading"):
             return dict(info, **reader.reading(info["view"], nodes, edges, request.args.get("concept_id"),

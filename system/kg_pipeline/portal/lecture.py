@@ -52,6 +52,7 @@ class FocusRelation(Model):
 class Lesson(Model):
     id: Text
     title: Text
+    scope_level: Literal["lecture", "chapter"] = "lecture"
     chapter_id: ref("chapter")
     start_id: ref("concept")
     question: Text
@@ -77,6 +78,21 @@ def local_lesson(data, release_id, lesson_id=None):
             abort(404)
         return selected
     return lessons[0] if lessons else None
+
+
+def local_teaching_notes(data, edition):
+    """Withhold reviewed facts locally without changing their immutable model receipts."""
+    path = data / "indexes/teaching-notes.json"
+    if not edition or not path.is_file():
+        return {}
+    content = load(path)
+    if not isinstance(content, dict) or not isinstance(content.get("editions"), dict):
+        raise ValueError("invalid teaching review index")
+    notes = content["editions"].get(edition["teaching_id"], {})
+    facts = {fact["fact_id"] for fact in edition["facts"]}
+    if not isinstance(notes, dict) or not notes.keys() <= facts or not all(isinstance(reason, str) and reason.strip() for reason in notes.values()):
+        raise ValueError("invalid teaching review annotations")
+    return notes
 
 
 def highlight_spans(proof, highlight):
@@ -106,9 +122,10 @@ def highlight_spans(proof, highlight):
 
 
 class LectureReader:
-    def __init__(self, bundle, lesson, nodes, edges, notes, teaching=None):
+    def __init__(self, bundle, lesson, nodes, edges, notes, teaching=None, teaching_notes=None):
         self.bundle, self.lesson, self.notes = bundle, lesson, notes
         self.teaching = teaching
+        self.teaching_notes = teaching_notes or {}
         self.nodes = {row["id"]: row for row in nodes}
         self.edges = {row["id"]: row for row in edges}
         self.relations = {row["id"]: row for row in bundle["report"]["edges"]}
@@ -125,7 +142,8 @@ class LectureReader:
             return []
         order = ("summary", "definition", "relation", "condition", "method", "step", "property", "example", "label")
         return sorted([fact for fact in self.teaching["facts"] if fact["owner_id"] == owner
-                       and view in ("merged", fact["source"])],key=lambda f:(f["source"],order.index(f["section"])))
+                       and view in ("merged", fact["source"]) and fact["fact_id"] not in self.teaching_notes],
+                      key=lambda f:(f["source"],order.index(f["section"])))
 
     def _proofs(self, owner):
         if owner in self.proofs:
@@ -277,6 +295,8 @@ class LectureReader:
                     continue
                 for proof in self._proofs(edge):
                     add(edge, proof)
+        review_count = sum(fact["owner_id"] == selected and view in ("merged", fact["source"])
+                           and fact["fact_id"] in self.teaching_notes for fact in (self.teaching or {}).get("facts", []))
         return dict(kind="concept" if cid else "relation", id=selected, items=items, warning=warning,
-                    teaching=dict(teaching_id=self.teaching["teaching_id"] if self.teaching else None,facts=facts),
+                    teaching=dict(teaching_id=self.teaching["teaching_id"] if self.teaching else None,facts=facts,review_count=review_count),
                     explained=bool(cid and any(row["reading_role"] == "explanation" for row in items)))

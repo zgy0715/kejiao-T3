@@ -14,6 +14,7 @@ export type LayoutRelation = {
 }
 export type LessonLayout = {
   id: string; title: string; chapter_id: string; start_id: string; question: string; compact_height: number
+  scope_level?: 'lecture'|'chapter'
   groups: LayoutTheme[]; nodes: LayoutNode[]; edges: LayoutRelation[]
 }
 export type LectureMapResult = { available: false } | {
@@ -32,5 +33,5 @@ export type TeachingFact = {
 }
 export type LectureReading = {
   kind: 'concept' | 'relation'; id: string; items: ReadingItem[]; warning: string | null; explained: boolean
-  teaching?: { teaching_id: string | null; facts: TeachingFact[] }
+  teaching?: { teaching_id: string | null; facts: TeachingFact[]; review_count?: number }
 }

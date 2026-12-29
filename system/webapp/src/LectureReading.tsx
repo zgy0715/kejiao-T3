@@ -101,19 +101,21 @@ export function ReadingPanel({ reading, error, selection, layout, graph, meta, v
   const title = edge ? `${named(edge.key[0])} ${edge.key[1]==='contrasts'?'↔':'→'} ${named(edge.key[2])}` : named(selection.id)
   const focusGroup = layout.nodes.find(n=>n.concept_id===selection.id || n.concept_id===edge?.key[0])?.group
   const tone = layout.groups.find(g=>g.id===focusGroup)?.tone || 'green'
-  const caption = edge ? '连线说明' : (node?.explained ? '知识点讲解' : '本讲引用')
+  const scopeUnit=layout.scope_level==='chapter'?'章':'讲'
+  const caption = edge ? '连线说明' : (node?.explained ? '知识点讲解' : `本${scopeUnit}引用`)
   return <section className={`lesson-reading tone-${tone}`} aria-label="当前图谱阅读详情" aria-live="polite">
     <div className="lesson-reading-main">
       <div className="lesson-reading-top"><span>{caption}</span><div>
         {item && <button className="lesson-mobile-original" onClick={()=>openSource(item)}>看原文 ↗</button>}
-        <button onClick={back}>← 上一步</button><button onClick={overview}>返回整讲</button></div></div>
+        <button onClick={back}>← 上一步</button><button onClick={overview}>返回整{scopeUnit}</button></div></div>
       <h2>{title}</h2>
       {edge && <span className="lesson-relation-kind">{labels.get(edge.id) || types[edge.key[1]]} · {types[edge.key[1]]}</span>}
       {node && node.names.filter(name=>name!==named(node.id)).length>0 && <small className="lesson-muted">也称 {node.names.filter(name=>name!==named(node.id)).join('、')}</small>}
       {reading?.warning && <p className="lesson-warning">待复核 · {reading.warning}</p>}
+      {!!reading?.teaching?.review_count && <p className="lesson-note">{reading.teaching.review_count} 条自动讲解待复核，可查阅原文。</p>}
       {error ? <p role="alert">{error}</p> : !reading ? <p>正在读取已核验的原文…</p> : !lead ?
-        <p>{node?.explained ? '当前选择的来源暂无可用讲解原文。' : '本讲仅有名称提及，当前未找到可用的独立讲解或关系原文。'}</p> : <>
-        {node && !reading.explained && <p className="lesson-note">该知识点在本讲作为关系端点引用，以下为实际关系原句。</p>}
+        <p>{node?.explained ? '当前选择的来源暂无可用讲解原文。' : `本${scopeUnit}仅有名称提及，当前未找到可用的独立讲解或关系原文。`}</p> : <>
+        {node && !reading.explained && <p className="lesson-note">该知识点在本{scopeUnit}作为关系端点引用，以下为实际关系原句。</p>}
         {facts.length > 0 ? <div className="lesson-teaching"><small className="lesson-verified">教学讲解 · 独立事实已核验</small>
           {facts.map(fact=><article key={fact.fact_id} className="lesson-fact">
             <div className="lesson-fact-title"><strong>{sections[fact.section]}</strong><small>{sources[fact.source]}</small></div>

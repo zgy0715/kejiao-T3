@@ -133,10 +133,11 @@ export function LecturePage({ meta, all, initialMap }: { meta: Meta; all: Graph;
   const selectedInMap = selection?.kind==='concept' ? layout?.nodes.some(n=>n.concept_id===selection.id) :
     selection?.kind==='relation' ? layout?.edges.some(e=>e.relation_id===selection.id) : true
   const trialFlags=graph?.edges.filter(edge=>meta.trial_notes[edge.id]).length || 0
+  const scopeUnit=initialMap.layout.scope_level==='chapter'?'章':'讲'
   return <main className={'lecture-page ' + (selection?'has-selection':'')}>
     <div className="lecture-heading">
       <div>
-        <div className="lecture-breadcrumb">{courseName(meta)} <span>/</span> {chapterName(initialMap.layout.chapter_id)} <span>/</span> {meta.purpose==='trial'?'首讲试跑':'阅读'}</div>
+        <div className="lecture-breadcrumb">{courseName(meta)} <span>/</span> {chapterName(initialMap.layout.chapter_id)} <span>/</span> {meta.purpose==='trial'?(scopeUnit==='章'?'全章试跑':'首讲试跑'):'阅读'}</div>
         <h1>{initialMap.layout.title}</h1>
       </div>
       <div className="lecture-switches">
@@ -144,19 +145,19 @@ export function LecturePage({ meta, all, initialMap }: { meta: Meta; all: Graph;
           {(['merged','ppt','sub'] as View[]).map(v=><button key={v} aria-pressed={view===v} disabled={!meta.views[v]} onClick={()=>switchView(v)}>{sources[v]}</button>)}
         </div>
         <div className="lecture-switch" aria-label="图谱显示范围">
-          <button aria-pressed={!full} onClick={()=>setFull(false)}>整讲重点</button><button aria-pressed={full} onClick={()=>setFull(true)}>完整图谱</button>
+          <button aria-pressed={!full} onClick={()=>setFull(false)}>整{scopeUnit}重点</button><button aria-pressed={full} onClick={()=>setFull(true)}>完整图谱</button>
         </div>
         <button className="lecture-directory-toggle" aria-expanded={directory} onClick={()=>showDirectory(!directory)}>知识点 {graph?.nodes.length || ''} {directory?'▴':'▾'}</button>
       </div>
     </div>
     <section className="lecture-card">
       <div className="lecture-map-header">
-        <div><h2>{full?'完整图谱':'整讲重点图'}</h2><small>{full?'完整试跑范围':'多个学习主题'} · {full?graph?.nodes.length:shownCount} 个知识点 · {full?graph?.edges.length:layout?.edges.length} 条联系</small></div>
-        {selection ? <button className="lesson-action" onClick={overview}>← 返回整讲</button> :
+        <div><h2>{full?'完整图谱':`整${scopeUnit}重点图`}</h2><small>{full?'完整试跑范围':'多个学习主题'} · {full?graph?.nodes.length:shownCount} 个知识点 · {full?graph?.edges.length:layout?.edges.length} 条联系</small></div>
+        {selection ? <button className="lesson-action" onClick={overview}>← 返回整{scopeUnit}</button> :
           <small className="lecture-guide">● 点知识点看讲解 <span>⟶</span> 点连线看依据</small>}
       </div>
-      {directory && <section className="lecture-directory" aria-label="本讲知识点目录">
-        <div><input type="search" placeholder="搜索名称或别名" aria-label="搜索本讲知识点" value={queryText} onChange={e=>search(e.target.value)}/><button onClick={()=>showDirectory(false)}>关闭</button></div>
+      {directory && <section className="lecture-directory" aria-label={`本${scopeUnit}知识点目录`}>
+        <div><input type="search" placeholder="搜索名称或别名" aria-label={`搜索本${scopeUnit}知识点`} value={queryText} onChange={e=>search(e.target.value)}/><button onClick={()=>showDirectory(false)}>关闭</button></div>
         <small>{listed.length} 个匹配</small>
         <div className="lecture-directory-items">{listed.map(n=><button key={n.id} onClick={()=>pick('concept',n.id)}>{n.name}<small>{n.explained?'讲解':'引用'}</small></button>)}</div>
       </section>}

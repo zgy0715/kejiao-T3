@@ -64,8 +64,8 @@ export function LectureCanvas({ layout, graph, selected, select }: {
     return [{ row, edge, kind, tone: color(from), shape }]
   })
 
-  return <div ref={ref} className={'lesson-plot ' + (compact ? 'compact' : '')}
-    style={{ '--compact-height': `${layout.compact_height}px` } as CSSProperties} aria-label="本讲重点知识图谱">
+  return <div ref={ref} className={'lesson-plot ' + (layout.scope_level==='chapter'?'chapter ':'') + (compact ? 'compact' : '')}
+    style={{ '--compact-height': `${layout.compact_height}px` } as CSSProperties} aria-label={`本${layout.scope_level==='chapter'?'章':'讲'}重点知识图谱`}>
     {layout.groups.map(theme => {
       const [x,y,w,h] = theme[variant]
       const count = layout.nodes.filter(node => node.group === theme.id).length

@@ -1,13 +1,35 @@
 """Generated teaching content is source-bound and strictly judged before local publication."""
 
 import json
+from decimal import Decimal
+from types import SimpleNamespace
 
 from kg_pipeline.llm import Config
 from kg_pipeline.portal.release import read
 from kg_pipeline.portal.lecture import highlight_spans
+from kg_pipeline.teaching.cli import dispatch
 from kg_pipeline.teaching.edition import _condition_covered, build_edition, eligible_targets, publish_edition
 from test_lecture_map import install_layout
 from test_web_release import client, sample
+
+
+def test_teaching_estimate_counts_generation_and_three_judgments_per_possible_fact(client, tmp_path, capsys):
+    meta, _, _, _, _, _ = install_layout(client, tmp_path)
+    bundle = read(tmp_path / "releases", meta["release_id"])
+    target = next(iter(eligible_targets(bundle)))
+    cfg = Config(account="teaching-estimate", provider="fixture", model="fixture", input_token_cap=30000,
+                 max_tokens=300, retries=0, input_cny_per_million="1", output_cny_per_million="1", budget_cny="1")
+    config_path = tmp_path / "config.json"
+    config_path.write_text(cfg.model_dump_json(), encoding="utf8")
+    args = SimpleNamespace(action="estimate", release_id=meta["release_id"], target=[target], config=config_path)
+    assert dispatch(args, tmp_path) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["release_id"] == meta["release_id"]
+    assert result["requests"] == 1
+    assert result["additional_requests"] == {"fact": 15}
+    assert result["total_requests"] == 16
+    assert Decimal(result["total_max_cost_cny"]) == Decimal("0.4848")
+    assert not (tmp_path / "runs" / "teaching-estimate").exists()
 
 
 def test_teaching_edition_replays_three_independent_judgments_and_presents_citations(client, tmp_path):
@@ -44,6 +66,13 @@ def test_teaching_edition_replays_three_independent_judgments_and_presents_citat
     assert item["evidence_id"] == proof["evidence_id"] and item["original_spans"] == proof["original_spans"]
     other = client.get("/api/lecture-reading",query_string={"relation_id":edge["id"],"view":"sub"}).json
     assert other["teaching"]["facts"] == []
+    notes = tmp_path / "indexes" / "teaching-notes.json"
+    notes.write_text(json.dumps({"editions": {edition["teaching_id"]: {fact["fact_id"]: "讲解待复核"}}}, ensure_ascii=False), encoding="utf8")
+    withheld = client.get("/api/lecture-reading", query_string={"relation_id": edge["id"]}).json
+    assert withheld["teaching"]["facts"] == []
+    assert withheld["teaching"]["review_count"] == 1
+    assert withheld["items"][0]["evidence_id"] == proof["evidence_id"]
+    assert build_edition(tmp_path,bundle,[key],cfg) == edition
 
 
 def test_shared_original_passage_cannot_transfer_a_different_relation_condition():

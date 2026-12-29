@@ -32,6 +32,7 @@ def test_lesson_layout_uses_pinned_real_ids_and_resolves_evidence(client, tmp_pa
     p = dict(release_id=meta["release_id"], snapshot_id=meta["views"]["merged"], view="merged")
     result = client.get("/api/lecture-map", query_string=p).json
     assert result["available"] is True
+    assert result["layout"]["scope_level"] == "lecture"
     assert result["total_nodes"] == len(graph["nodes"])
     assert {n["concept_id"] for n in result["layout"]["nodes"]} == set(edge["key"][::2])
     assert result["layout"]["edges"][0]["relation_id"] == edge["id"]
@@ -48,6 +49,15 @@ def test_lesson_layout_uses_pinned_real_ids_and_resolves_evidence(client, tmp_pa
     assert all(r["source"] == "sub" for r in sub["items"])
     assert client.get("/api/lecture-reading", query_string=other | {"snapshot_id": meta["views"]["merged"],
         "relation_id": edge["id"]}).status_code == 409
+
+
+def test_chapter_layout_declares_chapter_reading_scope(client, tmp_path):
+    meta, _, _, _, path, index = install_layout(client, tmp_path)
+    index["releases"][meta["release_id"]][0]["scope_level"] = "chapter"
+    path.write_text(json.dumps(index, ensure_ascii=False), "utf8")
+    result = client.get("/api/lecture-map").json
+    assert result["available"] is True
+    assert result["layout"]["scope_level"] == "chapter"
 
 
 def test_lecture_layout_flags_and_invalid_evidence_do_not_become_learning_links(client, tmp_path):

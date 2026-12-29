@@ -288,7 +288,8 @@ def estimate(plan: Plan, workload: dict | None = None) -> dict:
                     max_cost_cny=money(config.reserve * attempts if config.reserve is not None else None))
 
     sources = {source: totals([t for t in plan.tasks if t.source == source]) for source in ("ppt", "sub")}
-    result = dict(job_id=plan.job_id, dataset_version=plan.metadata["dataset_version"], sources=sources,
+    identity = {key: plan.metadata[key] for key in ("dataset_version", "release_id") if key in plan.metadata}
+    result = dict(job_id=plan.job_id, **identity, sources=sources,
                 additional_requests=additional, total_requests=total, total_max_attempts=attempts,
                 total_max_output_tokens=attempts * config.max_tokens,
                 total_max_cost_cny=money(config.reserve * attempts if config.reserve is not None else None),
