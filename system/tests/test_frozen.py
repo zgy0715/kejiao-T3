@@ -105,6 +105,56 @@ def test_single_source_learning_never_creates_comparison_or_replaces_experiment(
     assert all(e["state"] is None for e in result["edges"])
 
 
+def test_chapter_learning_releases(scope, tmp_path, capsys):
+    data = tmp_path / "data"
+    root = data / "releases"
+    manifest = data / "manifests/prepare.local.json"
+    plan = json.loads(manifest.read_text("utf8"))
+    course = plan["courses"]["ds"]
+    deck = Presentation()
+    deck.slides.add_slide(deck.slide_layouts[6]).shapes.add_textbox(0, 0, 1000, 1000).text = "乙"
+    deck.save(tmp_path / "ppt/other.pptx")
+    course["decks"]["other.pptx"] = "two"
+    (tmp_path / "sub/3.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\n乙", "utf8")
+    course["lectures"]["3.srt"] = [dict(first=1, chapter="two", pages=[["other.pptx", 1, 1]], basis="fixture", trial=False)]
+    manifest.write_text(json.dumps(plan), "utf8")
+    assert main(["prepare", "--root", str(tmp_path)]) == 0
+    capsys.readouterr()
+
+    def publish_chapter(chapter, coverage):
+        assert main(["audit-chapter", "--course", "ds", "--chapter", chapter, "--root", str(tmp_path)]) == 0
+        audit = json.loads(capsys.readouterr().out)
+        selection = dict(scope, chapter=chapter, purpose="learning", coverage=coverage,
+                         dataset_version=audit["dataset_version"],
+                         segments=[r["segments"][0]["segment_id"] for r in audit["lectures"]])
+        graphs = run_frozen(tmp_path, selection)
+        return publish(root, export(tmp_path, graphs, analyze(*graphs)), None, None)
+
+    first = publish_chapter("one", {"ppt": "complete", "sub": "complete"})
+    second = publish_chapter("two", {"ppt": "complete", "sub": "complete"})
+    assert {b["release"]["release_id"] for b in current(root)} == {first["release_id"], second["release_id"]}
+    (root / "current-ds-learning-course.json").write_text(json.dumps(first["release_id"]), "utf8")
+    revised = publish_chapter("one", {"ppt": "partial", "sub": "partial"})
+    assert {b["release"]["release_id"] for b in current(root)} == {revised["release_id"], second["release_id"]}
+    from app import create_app
+    from kg_pipeline.config import Settings
+    client = create_app(Settings(data)).test_client()
+    assert client.get("/api/graph?course=ds&chapter=chapter:ds:two").json["release_id"] == second["release_id"]
+    index = data / "indexes/course-map.json"
+    index.parent.mkdir(exist_ok=True)
+    index.write_text(json.dumps({"version": "course-map-1", "courses": {"ds": {"name": "课程", "chapters": [
+        dict(id="chapter:ds:one", title="第一章", ppt_pages=3, subtitle_entries=2, topics=["甲"]),
+        dict(id="chapter:ds:two", title="第二章", ppt_pages=1, subtitle_entries=1),
+        dict(id="chapter:ds:three", title="第三章", ppt_pages=6, subtitle_entries=3)]}}}), "utf8")
+    overview = client.get("/api/course-map/ds").json
+    assert overview["published_chapters"] == 2 and overview["confirmed_bridges"] == 0
+    one, two, pending = overview["chapters"]
+    assert one["publication"]["release_id"] == revised["release_id"]
+    assert one["topics"][0]["name"] == "甲"
+    assert two["publication"]["release_id"] == second["release_id"]
+    assert pending["status"] == "pending" and pending["node_count"] == 0 and pending["topics"] == []
+
+
 def test_scope_cli_requires_explicit_review_and_binding(scope, tmp_path, capsys):
     selection = tmp_path / "scope.json"
     cfg = tmp_path / "model.json"

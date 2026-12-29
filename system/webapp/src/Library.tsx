@@ -2,6 +2,7 @@ import { useState, useRef } from 'react'
 import { Cover } from './Cover'
 import { Atlas } from './Atlas'
 import { PilotLink } from './Pilots'
+import type { CourseMapCatalog } from './CourseMap'
 import { courseName, pin, sources, types, url, useData, type Edge, type Meta } from './api'
 import './library.css'
 
@@ -18,14 +19,23 @@ type Diagram = { groups?: Group[]; total_edges?: number;  nodes: Point[]; edges:
 
 const archivePath = (v: string, c: string) => '/api/archive/' + v + '/' + c
 
-export function Library({ catalog, materials, releases, flagged }: {
-  catalog: Catalog; materials: boolean; releases: Meta[]; flagged: Meta[]
+export function Library({ catalog, courseMaps, materials, releases, flagged }: {
+  catalog: Catalog; courseMaps?:CourseMapCatalog; materials: boolean; releases: Meta[]; flagged: Meta[]
 }) {
   const book = useData<{course_id: string; chapter_id: string; lectures: number; pages: unknown[]}>(materials ? '/api/materials' : null).data
   return <main className="library">
     <div className="shelfHeading"><h1>我的课程</h1>
       <a href="/health" className="systemLink">环境检查 ↗</a></div>
-    {catalog.courses.length > 0 && <>
+    {!!courseMaps?.courses.length ? <>
+      <p>选择课程，按章节学习，查看知识点与跨章联系。</p>
+      <div className="shelves">{courseMaps.courses.map(s=><article className="subject" key={s.id}>
+        <div className="subjectTop"><div className="subjectTitle"><span className="eyebrow">正式课程目录</span>
+          <h2><a href={url('/course-map',{course:s.id})}>{s.name}</a></h2>
+          <div className="subjectNumbers"><div><b>{s.published}</b> / {s.chapters} 章节单元已发布</div></div>
+        </div><Cover database={s.id==='db'}/></div>
+        <footer><a href={url('/archive',{course:s.id})}>历史图谱</a><a href={url('/course-map',{course:s.id})} className="openMap">知识地图　→</a></footer>
+      </article>)}</div>
+    </> : catalog.courses.length > 0 && <>
       <p>按章浏览知识点，选择一个概念，查看它与其他知识点的联系。</p>
       <div className="shelves">{catalog.courses.map(s => {
         const link = (chapter = '') => url('/archive', {course:s.id, chapter})

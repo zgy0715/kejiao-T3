@@ -90,11 +90,15 @@ def publish(root, directory, review_path, media_path):
             raise ValueError("release collision")
         # Keep the pointer short enough for nested Windows workspaces.
         experiment = release["purpose"] == "experiment"
-        scope = digest(release["scope_id"])[:24] if experiment else "course"
-        pointer = root / f"current-{course}-{release['purpose']}-{scope}.json"
-        if experiment and pointer.exists() and read(root, load(pointer))["release"]["scope_id"] != release["scope_id"]:
-            raise ValueError("experiment scope collision")
-        save(pointer, rid)
+        if release["purpose"] == "learning":
+            for chapter in snap["chapter_ids"]:
+                save(root / _learning_pointer(course, chapter), rid)
+        else:
+            scope = digest(release["scope_id"])[:24] if experiment else "course"
+            pointer = root / f"current-{course}-{release['purpose']}-{scope}.json"
+            if experiment and pointer.exists() and read(root, load(pointer))["release"]["scope_id"] != release["scope_id"]:
+                raise ValueError("experiment scope collision")
+            save(pointer, rid)
         return release
     except (KeyError, IndexError, TypeError, AttributeError) as exc:
         raise ValueError("invalid publication input") from exc
@@ -122,5 +126,33 @@ def read(root, rid):
     return _checked(path, rid, (stat.st_mtime_ns, stat.st_size, stat.st_ino))
 
 
+def _learning_pointer(course, chapter):
+    return f"current-{course}-learning-{digest(chapter)[:24]}.json"
+
+
+def learning_chapters(root):
+    """Resolve active chapter publications; the original course pointer is a fallback."""
+    legacy, scoped = {}, {}
+    for path in sorted(root.glob("current-*-learning-*.json")):
+        bundle = read(root, load(path))
+        release = bundle["release"]
+        if release["purpose"] != "learning":
+            raise ValueError("learning pointer purpose mismatch")
+        chapters = bundle["report"]["snapshot"]["chapter_ids"]
+        course = release["course_id"]
+        if path.name == f"current-{course}-learning-course.json":
+            legacy.update({chapter: bundle for chapter in chapters})
+        else:
+            matched = [chapter for chapter in chapters if path.name == _learning_pointer(course, chapter)]
+            if len(matched) != 1:
+                raise ValueError("learning pointer chapter mismatch")
+            scoped[matched[0]] = bundle
+    return legacy | scoped
+
+
 def current(root):
-    return [read(root, load(p)) for p in sorted(root.glob("current-*.json"))]
+    bundles = list(learning_chapters(root).values())
+    bundles.extend(read(root, load(p)) for p in sorted(root.glob("current-*.json")) if "-learning-" not in p.name)
+    unique = {bundle["release"]["release_id"]: bundle for bundle in bundles}
+    return sorted(unique.values(), key=lambda b: (b["release"]["course_id"], b["release"]["purpose"],
+                                                   b["report"]["snapshot"]["chapter_ids"]))

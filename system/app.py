@@ -30,6 +30,7 @@ def create_app(settings: Settings | None = None, *, answer=None, validate=None, 
     @app.get("/insights")
     @app.get("/materials")
     @app.get("/archive")
+    @app.get("/course-map")
     @app.get("/pilots")
     @app.get("/learn")
     @app.get("/health")

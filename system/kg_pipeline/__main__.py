@@ -51,6 +51,7 @@ def main(argv: list[str] | None = None) -> int:
     pilots.add_argument("--config", type=Path, required=True)
     pilots.add_argument("--versions", nargs="+", choices=("graph-1","graph-2","graph-3","graph-4","graph-5"), required=True)
     commands.add_parser("archive", help="Index local MVP display graphs for browsing only").add_argument("directory", type=Path)
+    commands.add_parser("course-map", help="Validate and register a local course map index").add_argument("index", type=Path)
     commands.add_parser("web-demo", help="Publish the synthetic search lesson").add_argument("--media", type=Path)
     args = parser.parse_args(argv)
 
@@ -91,6 +92,12 @@ def main(argv: list[str] | None = None) -> int:
             from .portal.archive import register as index_archive
 
             print(json.dumps(index_archive(settings.data_dir, args.directory), ensure_ascii=False))
+            return 0
+        if args.command == "course-map":
+            import json
+            from .portal.course_map import register as register_map
+
+            print(json.dumps(register_map(settings.data_dir, args.index), ensure_ascii=False))
             return 0
         if args.command == "web-demo":
             import json

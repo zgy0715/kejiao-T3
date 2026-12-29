@@ -9,6 +9,7 @@ import { Ask } from './Sources'
 import { Materials } from './Materials'
 import { Pilots } from './Pilots'
 import { Library, Archive, type Catalog } from './Library'
+import { CourseMap, type CourseMapCatalog } from './CourseMap'
 import './style.css'
 import './maps.css'
 
@@ -40,15 +41,20 @@ function App() {
   const current = courses.filter((c) => data?.current.includes(c.release_id))
   const reading = route === '/materials'
   const archive = route === '/archive'
+  const map = route === '/course-map'
   const catalog = useData<Catalog>('/api/archive')
+  const courseMaps = useData<CourseMapCatalog>('/api/course-map')
   const rid = query.get('release_id')
-  const home = route === '/' && !query.size && (!!catalog.data?.courses.length || !!data?.materials)
+  const home = route === '/' && !query.size && ((!courseMaps.data&&!courseMaps.error) ||
+    !!courseMaps.data?.courses.length || !!catalog.data?.courses.length || !!data?.materials)
   const pilots = route === '/pilots'
-  const standalone = reading || home || archive || pilots
+  const standalone = reading || home || archive || pilots || map
+  const eligible = current.filter(c=>(!query.get('course') || c.course_id===query.get('course')) &&
+    (!query.get('chapter') || c.chapters.includes(query.get('chapter')!)))
   const meta = rid
     ? courses.find((c) => c.release_id === rid)
-    : current.find((c) => c.purpose === (route === '/insights' ? 'experiment' : 'learning')) ||
-      current.find((c) => c.purpose === 'trial') || current[0]
+    : eligible.find((c) => c.purpose === (route === '/insights' ? 'experiment' : 'learning')) ||
+      eligible.find((c) => c.purpose === 'trial') || eligible[0]
   const p: Record<string, string> = meta ? pin(meta) : {}
   return (
     <>
@@ -67,7 +73,11 @@ function App() {
           课程知识图谱
         </a>
         <nav>
-          {(catalog.data?.courses.length || data?.materials) ? <a href="/" className={home || archive ? 'on' : ''}>课程</a> : null}
+          {(courseMaps.data?.courses.length || catalog.data?.courses.length || data?.materials) ? <a href="/" className={home || archive ? 'on' : ''}>课程</a> : null}
+          {!!courseMaps.data?.courses.length && <a className={map?'on':''} href={url('/course-map',{
+            course:query.get('map_course')||query.get('course')||meta?.course_id||courseMaps.data.courses[0].id,
+            bridge:query.get('map_bridge')||'',view:query.get('map_view')||'',
+          })}>{query.has('map_course')?'返回课程地图':'知识地图'}</a>}
           <a className={!standalone && route !== '/insights' ? 'on' : ''} href={standalone ? '/learn' : url('/learn', p)}>
             学习
           </a>
@@ -99,10 +109,13 @@ function App() {
           </div>
         )}
       </header>
-      {pilots ? <Pilots /> : reading ? <Materials /> : home || archive ? (
-        catalog.error ? <p className="reader">{catalog.error}</p> : !catalog.data ? <p className="reader">读取课程…</p> :
-        archive ? <Archive catalog={catalog.data} /> :
-        <Library catalog={catalog.data} materials={!!data?.materials} releases={current}
+      {pilots ? <Pilots /> : reading ? <Materials /> : map ? (
+        courseMaps.data ? <CourseMap catalog={courseMaps.data} course={query.get('course')||''}/> : <p className="reader">{courseMaps.error||'正在读取课程…'}</p>
+      ) : home || archive ? (
+        home && !courseMaps.data && !courseMaps.error ? <p className="reader">读取正式课程目录…</p> :
+        archive ? (catalog.error ? <p className="reader">{catalog.error}</p> : !catalog.data ? <p className="reader">读取课程…</p> : <Archive catalog={catalog.data} />) :
+        !catalog.data && !courseMaps.data?.courses.length ? <p className="reader">{catalog.error||'读取课程…'}</p> :
+        <Library catalog={catalog.data||{version:'',courses:[]}} courseMaps={courseMaps.data} materials={!!data?.materials} releases={current}
           flagged={courses.filter(c => !current.includes(c) && Object.keys(c.trial_notes).length > 0)} />
       ) : meta ? (
         <Course meta={meta} />

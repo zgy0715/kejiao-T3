@@ -5,7 +5,7 @@ from flask import Blueprint, abort, request
 from ..llm.storage import load
 from .cards import positions
 from .query import evidence, filtered, number, page, relation_proofs, search
-from .release import current, read
+from .release import current, learning_chapters, read
 
 
 def metadata(bundle, data=None):
@@ -46,7 +46,7 @@ def metadata(bundle, data=None):
 def select(root, args):
     if any(
         k in args and not isinstance(args[k], str)
-        for k in ("course", "release_id", "view", "source", "snapshot_id", "purpose", "comparison_id")
+        for k in ("course", "release_id", "view", "source", "snapshot_id", "purpose", "comparison_id", "chapter")
     ):
         abort(400)
     rid = args.get("release_id")
@@ -58,10 +58,12 @@ def select(root, args):
             for b in current(root)
             if args.get("course", b["release"]["course_id"]) == b["release"]["course_id"]
             and args.get("purpose", b["release"]["purpose"]) == b["release"]["purpose"]
+            and (not args.get("chapter") or args["chapter"] in b["report"]["snapshot"]["chapter_ids"])
         ]
         if not choices:
             abort(404)
-        bundle = min(
+        preferred = learning_chapters(root).get(args.get("chapter")) if args.get("chapter") else None
+        bundle = preferred if preferred in choices else min(
             choices, key=lambda b: ["learning", "trial", "experiment"].index(b["release"]["purpose"])
         )
     meta = metadata(bundle)
@@ -176,6 +178,16 @@ def portal(data, answer, validate, similarity, questions=None):
         from .archive import graph
 
         return graph(data, version, course, request.args)
+
+    @api.get("/course-map")
+    def course_catalog():
+        from .course_map import catalog
+        return catalog(data)
+
+    @api.get("/course-map/<course>")
+    def course_overview(course):
+        from .course_map import course_map
+        return course_map(data, course, request.args.get("view", "merged"))
 
     @api.get("/materials")
     def materials():
