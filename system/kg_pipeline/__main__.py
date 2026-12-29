@@ -23,6 +23,7 @@ def main(argv: list[str] | None = None) -> int:
     validate.add_argument("file", type=Path)
     preparation = commands.add_parser("prepare", help="Prepare local materials and a quality report")
     audit = commands.add_parser("audit-chapter", help="Inspect chapter mappings locally without publishing")
+    courses = commands.add_parser("audit-courses", help="Inventory every course and candidate teaching range locally")
     teaching = commands.add_parser("audit-teaching", help="Inspect explanation evidence in a verified research package offline")
     teaching.add_argument("directory", type=Path)
     structure = commands.add_parser("audit-structure", help="Inspect structured course materials offline")
@@ -33,7 +34,7 @@ def main(argv: list[str] | None = None) -> int:
     for command in (audit, materials):
         command.add_argument("--course", required=True)
         command.add_argument("--chapter", required=True, help="Chapter slug from the preparation plan")
-    for command in (preparation, audit, materials):
+    for command in (preparation, audit, courses, materials):
         command.add_argument("--root", type=Path, default=ROOT.parent)
         command.add_argument("--plan", type=Path, help="Local JSON plan with course and segment mappings")
     register(commands)
@@ -112,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
             return graph.dispatch(args, settings.data_dir)
         if args.command == "llm":
             return dispatch(args, settings.data_dir)
-        if args.command in {"prepare", "audit-chapter", "materials"}:
+        if args.command in {"prepare", "audit-chapter", "audit-courses", "materials"}:
             from .preparation.pipeline import prepare
 
             plan = args.plan or settings.data_dir / "manifests" / "prepare.local.json"
@@ -129,6 +130,12 @@ def main(argv: list[str] | None = None) -> int:
 
                 result = audit_chapter(settings.data_dir, args.root, plan, args.course, args.chapter)
                 print(json.dumps(result, ensure_ascii=False, indent=2))
+                return 0
+            if args.command == "audit-courses":
+                import json
+                from .preparation.audit import audit_courses
+
+                print(json.dumps(audit_courses(settings.data_dir, args.root, plan), ensure_ascii=False, indent=2))
                 return 0
             return prepare(args.root, plan, settings.data_dir)
         if args.command == "init":

@@ -118,3 +118,121 @@ def audit_chapter(data, root, plan_path, course, chapter):
     return dict(dataset_version=report["dataset_version"], chapter_id=cid, status="candidate",
                 decks=slides, lectures=lectures, chapter_chunks=dict(chunks),
                 unpaired_sub_chunks=unpaired, trial=_trial(folder, selected.keys()))
+
+
+def audit_courses(data, root, plan_path):
+    """Inventory all verified preparation assets and count candidate coverage from original cues."""
+    folder, report = _verified(data, root, plan_path)
+    originals, issues = defaultdict(list), defaultdict(list)
+    for row in _lines(folder, "originals.jsonl"):
+        originals[row["asset_id"]].append(row)
+    for row in _lines(folder, "issues.jsonl"):
+        issues[row["asset_id"]].append(row)
+    intervals = {segment["segment_id"]: segment for lecture in read(folder / "lectures.json")
+                 for segment in lecture["segments"]}
+    chunk_counts = Counter(row["asset_id"] for row in _lines(folder, "chunks.jsonl"))
+    segment_chunks = Counter(row["segment_id"] for row in _lines(folder, "offsets.jsonl") if "segment_id" in row)
+    courses = {}
+    for course in sorted({row["course_id"] for row in report["files"]}):
+        files = [row for row in report["files"] if row["course_id"] == course]
+        decks = {row["asset_id"]: row for row in files if row["kind"] == "ppt" and row["status"] == "parsed"}
+        chapter_ids = sorted({cid for row in files for cid in row.get("chapter_ids", [])}
+                             | {cid for row in files for seg in row.get("segments", []) for cid in seg["chapter_ids"]})
+        chapters = {cid: dict(ppt=dict(files=0, pages=0, text_pages=0, mapped_pages=0, shared_pages=0, decks=[]),
+                              sub=dict(lectures=0, segments=0, entries=0, nonempty_entries=0, paired_entries=0,
+                                       unpaired_entries=0, ranges=[]), coverage=dict(ppt="unknown", sub="unknown"))
+                    for cid in chapter_ids}
+        links, lecture_sets = defaultdict(set), defaultdict(set)
+        totals = Counter(files=len(files), ppt_files=0, ppt_parsed=0, ppt_pages=0, ppt_text_pages=0,
+                         subtitle_files=0, subtitle_entries=0, subtitle_nonempty_entries=0,
+                         assigned_entries=0, unassigned_entries=0, paired_entries=0, unpaired_entries=0,
+                         unclassified_ppt_pages=0, legacy_ppt_files=0, failed_files=0)
+        file_rows, unassigned, unpaired = [], [], []
+        for row in files:
+            aid = row["asset_id"]
+            item = dict(row, issues=issues[aid], chunks=chunk_counts[aid])
+            file_rows.append(item)
+            totals["failed_files"] += row["status"] == "failed"
+            if row["kind"] == "ppt":
+                totals["ppt_files"] += 1
+                totals["legacy_ppt_files"] += row["status"] in ("legacy_pending", "legacy_unprocessed", "unsupported")
+                if aid in decks:
+                    totals["ppt_parsed"] += 1
+                    totals["ppt_pages"] += row["pages"]
+                    totals["ppt_text_pages"] += row["text_pages"]
+                    if not row.get("chapter_ids"):
+                        totals["unclassified_ppt_pages"] += row["pages"]
+                continue
+            totals["subtitle_files"] += 1
+            if row["status"] != "parsed":
+                continue
+            cues = {int(cue["entry_id"]): cue for cue in originals[aid]}
+            if len(cues) != row["entries"]:
+                raise ValueError("subtitle inventory differs from prepared original count")
+            totals["subtitle_entries"] += len(cues)
+            totals["subtitle_nonempty_entries"] += sum(bool(cue["text"].strip()) for cue in cues.values())
+            used = set()
+            item["ranges"] = []
+            for segment in row["segments"]:
+                sid = segment["segment_id"]
+                first, last = int(segment["first"]), int(segment["last"])
+                selected = {n for n in cues if first <= n <= last}
+                if used & selected or not selected:
+                    raise ValueError("invalid or overlapping subtitle inventory ranges")
+                used.update(selected)
+                cids = segment["chapter_ids"]
+                pages = segment["pages"]
+                # A page link counts only when it belongs to this chapter and has been parsed.
+                matched = {cid: [p for p in pages if p["asset_id"] in decks
+                                 and cid in decks[p["asset_id"]]["chapter_ids"]] for cid in cids}
+                interval = intervals[sid]
+                details = dict(segment, lecture_id=row["lecture_id"], asset_id=aid, date=row["date"],
+                               start_ms=interval["start_ms"], end_ms=interval["end_ms"], entries=len(selected),
+                               nonempty_entries=sum(bool(cues[n]["text"].strip()) for n in selected),
+                               chunks=segment_chunks[sid], paired=bool(cids and all(matched.values())))
+                item["ranges"].append(details)
+                if not cids:
+                    totals["unassigned_entries"] += len(selected)
+                    unassigned.append(details)
+                    continue
+                totals["assigned_entries"] += len(selected)
+                totals["paired_entries" if details["paired"] else "unpaired_entries"] += len(selected)
+                if not details["paired"]:
+                    unpaired.append(details)
+                for cid in cids:
+                    sub = chapters[cid]["sub"]
+                    lecture_sets[cid].add(row["lecture_id"])
+                    sub["segments"] += 1
+                    sub["entries"] += details["entries"]
+                    sub["nonempty_entries"] += details["nonempty_entries"]
+                    sub["paired_entries" if matched[cid] else "unpaired_entries"] += details["entries"]
+                    sub["ranges"].append(details)
+                    for page in matched[cid]:
+                        for n in range(page["first"], page["last"] + 1):
+                            links[page["asset_id"], n, cid].add(sid)
+            if used != cues.keys():
+                raise ValueError("subtitle inventory does not cover all prepared original entries")
+        for cid, chapter in chapters.items():
+            ppt = chapter["ppt"]
+            for aid, deck in decks.items():
+                if cid not in deck["chapter_ids"]:
+                    continue
+                pages = range(1, deck["pages"] + 1)
+                mapped = [n for n in pages if links.get((aid, n, cid))]
+                shared = [n for n in mapped if len(links[aid, n, cid]) > 1]
+                ppt["files"] += 1
+                ppt["pages"] += deck["pages"]
+                ppt["text_pages"] += deck["text_pages"]
+                ppt["mapped_pages"] += len(mapped)
+                ppt["shared_pages"] += len(shared)
+                ppt["decks"].append(dict(asset_id=aid, path=deck["path"], pages=deck["pages"],
+                                         mapped_pages=mapped, shared_pages=shared,
+                                         unmapped_pages=[n for n in pages if n not in mapped],
+                                         review_pages=[i["page_no"] for i in issues[aid]]))
+            chapter["sub"]["lectures"] = len(lecture_sets[cid])
+        if (totals["assigned_entries"] + totals["unassigned_entries"] != totals["subtitle_entries"]
+                or totals["paired_entries"] + totals["unpaired_entries"] != totals["assigned_entries"]):
+            raise ValueError("course subtitle inventory counts do not reconcile")
+        courses[course] = dict(totals=dict(totals), chapters={cid.rsplit(":", 1)[-1]: value for cid, value in chapters.items()},
+                               files=file_rows, unassigned_ranges=unassigned, unpaired_ranges=unpaired)
+    return dict(dataset_version=report["dataset_version"], status="candidate", courses=courses)
