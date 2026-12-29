@@ -387,7 +387,32 @@ CONTINUATION_VERSION = "graph-6.6"
 CONTINUATION_SELECTION_POLICY = "context-continuation-1"
 CONTINUATION_TEACHING_PROMPT = CONTEXT_TEACHING_PROMPT + """
 extended_passages 是原 D 段及紧接的同片段原文，evidence 已列出全部连续原编号。课堂常在同一术语后分几次讲输入、参数、值、操作和结果。若 extended_passages 包含解释该术语所需的后续步骤，必须先读完整范围，直接使用其中的 evidence 数组作为 primary_explanation，名称在该范围中原样选取。前面的短 D 或 T 只有部分说明时不可截断使用。扩展范围跨话题或仍无有效解释时不标 explained。"""
-CONTEXT_VERSIONS = {CONTEXT_VERSION, CONTINUATION_VERSION}
+FORMAL_VERSION = "graph-6.7"
+FORMAL_SELECTION_POLICY = "formal-relation-1"
+FORMAL_TEACHING_PROMPT = CONTINUATION_TEACHING_PROMPT + """
+同一章内的标准术语可能在中文、英文、缩写和字幕音近词中以不同原样出现；名称仍摘录原字，独立主讲解要包含足以区分身份的自然上下文。代码变量、结构体成员、例题操作和临时结果只作细节。"""
+FORMAL_RELATION_PROMPT = CONTEXT_RELATION_PROMPT + """
+逐个完整原文段落检查三个问题：是否定义了类别或实际组成，是否明确使用某个方法来完成另一算法或处理某数据结构，是否直接比较两个概念或明确陈述学习依赖。只要关系有明确同源原文，即使一个端点此前在另一章节讲过也可以作为引用端点。类别从父类到子类，方法从被使用的方法到使用该方法的算法或场景。原文说明某算法使用某方法定位、构造、维护或处理时，填写 applied_in，除非明确说必须先学，禁止将方法用途误判为先修。字段、一步操作、数值属性与单个例题不要作为端点。关键信息分布在不同句时，选从最早到最晚的完整连续范围 T起:T止，允许 D起:D止 表示明确包含两段之间全部连续原文，不只选末句。第五项填完整的实际限定短语，去除首尾标点及关系陈述本身，保持原字。相同关系及限制尽量使用最短完整原文。逐个检查条件确实出现在选中的证据中，禁止选择其他关系的条件或翻译原文。"""
+HINT_VERSION = "graph-6.8"
+HINT_SELECTION_POLICY = "formal-literal-hints-2"
+HINT_TEACHING_PROMPT = FORMAL_TEACHING_PROMPT + """
+literal_names 为当前正文中逐字匹配的课程术语提示。只使用原样名称及其确切 T 锚点；中英文同义名称有独立原字时分别记录，避免把整个括号术语串作为单个名词。提示不等于已讲解，只有确定主讲解才能标 explained。"""
+HINT_RELATION_PROMPT = FORMAL_RELATION_PROMPT + """
+literal_names 列出真实原样名称和准确的 T 锚点，literal_pairs 列出相邻原样名称的检查候选和连续 T 区间。逐个候选检查当前原文，仅在存在明确关系时输出，可选更完整连续区间。候选不代表已成立的关系，不得为凑数而接受。名称与锚点必须逐字对应，如出现口语转写错别字，选原字并保留原文，不能改写成另一个词。标题是英文但中文实体出现在后续原文时，用实际包含中文实体的 T，不用标题 T。两个概念若分别位于相邻多句，必须选从前到后全部 T 区间。尤其核查定义里的上位类与子类（例如“甲是乙”“乙称为甲”“乙的一种”为乙 contains 甲；“甲法基于乙结构”且用乙结构实现甲法为乙 applied_in 甲；“用甲法确定乙算法的插入位置”为甲法 applied_in 乙算法）。原句明确用于有序表且对表内元素执行比较，可以记录方法应用于该数据结构，适用条件原样简洁保留。指代、反向关系、同义、单个步骤、代码字段及属性皆须排除。每个 M 名称只选一个包含原样名称的 T/D，复查所有端点和方向后返回。"""
+ROLE_VERSION = "graph-6.9"
+ROLE_SELECTION_POLICY = "formal-relation-roles-3"
+ROLE_TEACHING_PROMPT = HINT_TEACHING_PROMPT
+ROLE_RELATION_PROMPT = HINT_RELATION_PROMPT + """
+输出前逐条把两个端点读成自然语言的完整陈述，检查方向。'某性质的甲就是/称为乙'表示甲为大类、乙为具体子类。'乙算法基于甲结构'表示甲用于乙算法。对分类定义而言，辨识子类的性质属于定义内容；没有额外的适用限制时第五项写空字符串，不能把这个关系陈述复制为条件。算法实际适用的有序、非空、特定存储等额外限制保留原样；某算法使用另一方法的陈述本身不是额外限制。口语中的'对吧/对不对'如果紧接明确断言，可结合完整前后文审查；真正提问、假设和未获回答的问题排除。优先用独立原样词作为M名称，中文英文同在括号标题时不要把整串作为一个名字。关系证据范围必须显式覆盖两端及其全部中间原文；若关系跨过多个编号则选完整T首:T末，禁止只选动词所在句。课程术语在开头出现，后面指代时从开头选到明确解释处。无需把较长原文重复为限定条件。"""
+PAIR_VERSION = "graph-6.10"
+PAIR_SELECTION_POLICY = "formal-indexed-pairs-4"
+PAIR_TEACHING_PROMPT = ROLE_TEACHING_PROMPT
+PAIR_RELATION_PROMPT = ROLE_RELATION_PROMPT + """
+literal_pairs 此时以P编号索引。优先直接审查每个P编号，候选中的left、right是固定原文名称及T位置。若有关系，pair_relations 增加一行 [P编号,类型,方向,证据区间,条件,肯定性,辅助O编号数组]，方向 LR 表示left到right，RL表示right到left。第四项可直接填相同P编号表示明确选择该词对的整个连续原文区间，或填写覆盖两端及关系实际说明的更完整T/D区间。无需重新输出M编号或重复打字名称。没有关系的已审P编号放入no_relation数组；一并检查所有P，禁止猜测。condition_hints 的C编号仅代表原文中可见的限定短语，满足当前关系时优先直接填相应C编号；无额外限制填空字符串，也可选其他原样短语。特别注意条件和定义、用途的区别。同一候选可有多个确切条件。未覆盖的原文关系仍可用原来的items、relations数组。最终只输出四个数组，例如 {"items":[],"relations":[],"pair_relations":[["P1","contains","LR","P1","","positive",[]]],"no_relation":["P2"]}。"""
+FORMAL_VERSIONS = {FORMAL_VERSION, HINT_VERSION, ROLE_VERSION, PAIR_VERSION}
+HINT_VERSIONS = {HINT_VERSION, ROLE_VERSION, PAIR_VERSION}
+ROLE_VERSIONS = {ROLE_VERSION, PAIR_VERSION}
+CONTEXT_VERSIONS = {CONTEXT_VERSION, CONTINUATION_VERSION} | FORMAL_VERSIONS
 COMPACT_VERSIONS = {QUALITY_VERSION} | CONTEXT_VERSIONS
 COMPLETION_VERSIONS = {COMPLETION_VERSION} | COMPACT_VERSIONS
 INDEPENDENT_VERSIONS = {INDEPENDENT_VERSION} | COMPLETION_VERSIONS
@@ -402,7 +427,8 @@ def extraction_config(config):
                "graph-6": STRUCTURED_PROMPT, "graph-6.1": STRUCTURED_PROMPT_61,
                INDEPENDENT_VERSION: INDEPENDENT_PROMPT, COMPLETION_VERSION: TEACHING_PROMPT,
                QUALITY_VERSION: QUALITY_TEACHING_PROMPT, CONTEXT_VERSION: CONTEXT_TEACHING_PROMPT,
-               CONTINUATION_VERSION: CONTINUATION_TEACHING_PROMPT}
+               CONTINUATION_VERSION: CONTINUATION_TEACHING_PROMPT, FORMAL_VERSION: FORMAL_TEACHING_PROMPT,
+               HINT_VERSION: HINT_TEACHING_PROMPT, ROLE_VERSION: ROLE_TEACHING_PROMPT, PAIR_VERSION: PAIR_TEACHING_PROMPT}
     version = config.prompt_version if config.prompt_version in prompts else "graph-1"
     return config.model_copy(update=dict(prompt=prompts[version], prompt_version=version))
 
@@ -419,24 +445,35 @@ def extraction_plan(bundle, config, offsets=None, *, structured=None):
         validate_input(bundle, offsets, structured)
         quality = config.prompt_version in COMPACT_VERSIONS
         contextual = config.prompt_version in CONTEXT_VERSIONS
-        extended = config.prompt_version == CONTINUATION_VERSION
+        formal = config.prompt_version in FORMAL_VERSIONS
+        hints = config.prompt_version in HINT_VERSIONS
+        extended = config.prompt_version == CONTINUATION_VERSION or formal
+        paired = config.prompt_version == PAIR_VERSION
         rendered = {c["chunk_id"]: render(c, structured["chunks"][c["chunk_id"]],
                                           compact_tables=config.prompt_version in COMPLETION_VERSIONS,
                                           contextual_ranges=quality, preferred_passages=contextual,
-                                          extended_context=extended)
+                                          extended_context=extended, literal_context=hints, indexed_context=paired)
                     for c in bundle if c["record_type"] == "Chunk"}
         metadata = structured
         if config.prompt_version == INDEPENDENT_VERSION:
             metadata = structured | {"selection_policy": INDEPENDENT_SELECTION_POLICY}
         elif config.prompt_version == COMPLETION_VERSION:
             metadata = structured | {"selection_policy": COMPLETION_SELECTION_POLICY}
+        elif paired:
+            metadata = structured | {"selection_policy": PAIR_SELECTION_POLICY}
+        elif config.prompt_version == ROLE_VERSION:
+            metadata = structured | {"selection_policy": ROLE_SELECTION_POLICY}
+        elif hints:
+            metadata = structured | {"selection_policy": HINT_SELECTION_POLICY}
+        elif formal:
+            metadata = structured | {"selection_policy": FORMAL_SELECTION_POLICY}
         elif extended:
             metadata = structured | {"selection_policy": CONTINUATION_SELECTION_POLICY}
         elif contextual:
             metadata = structured | {"selection_policy": CONTEXT_SELECTION_POLICY}
         elif quality:
             metadata = structured | {"selection_policy": QUALITY_SELECTION_POLICY}
-        relation_prompt = (CONTEXT_RELATION_PROMPT if contextual else QUALITY_RELATION_PROMPT if quality else RELATION_EXTRACTION_PROMPT
+        relation_prompt = (PAIR_RELATION_PROMPT if paired else ROLE_RELATION_PROMPT if config.prompt_version == ROLE_VERSION else HINT_RELATION_PROMPT if hints else FORMAL_RELATION_PROMPT if formal else CONTEXT_RELATION_PROMPT if contextual else QUALITY_RELATION_PROMPT if quality else RELATION_EXTRACTION_PROMPT
                            if config.prompt_version == COMPLETION_VERSION else None)
         plan = plan_extraction(bundle, config, rendered=rendered, structured_metadata=metadata,
                                relation_prompt=relation_prompt)
@@ -448,8 +485,11 @@ def extraction_plan(bundle, config, offsets=None, *, structured=None):
         from .completion_reply import check_relations, check_teaching
         if config.prompt_version in COMPACT_VERSIONS:
             from .quality_reply import check_compact_relations
-            check_relations = partial(check_compact_relations, contextual=config.prompt_version in CONTEXT_VERSIONS)
+            check_relations = partial(check_compact_relations, contextual=config.prompt_version in CONTEXT_VERSIONS,
+                                      closed_range=config.prompt_version in FORMAL_VERSIONS)
             check_teaching = partial(check_teaching, single_name_anchor=True)
+        if config.prompt_version == PAIR_VERSION:
+            from .pair_reply import check_pair_relations as check_relations
         chunks = {c["chunk_id"]: c for c in bundle if c["record_type"] == "Chunk"}
         return replace(plan, tasks=tuple(replace(t, validate=partial(
             check_teaching if t.lane == "teaching" else check_relations,

@@ -2,6 +2,8 @@
 
 from hashlib import sha256
 from collections import defaultdict
+from bisect import bisect_right
+from itertools import combinations
 from pathlib import Path
 import re
 from typing import Annotated, Literal
@@ -243,6 +245,16 @@ def validate_entry(entry, chunk, asset, mapping=None):
         cursor = b
     if cursor != len(chunk["text"]):
         raise ValueError("text units do not exactly cover chunk")
+    hints = entry.get("literal_names", [])
+    if not isinstance(hints, list) or len({row["name"] for row in hints}) != len(hints):
+        raise ValueError("invalid literal name hints")
+    for row in hints:
+        if not row["name"].strip() or not row["anchors"] or len(set(row["anchors"])) != len(row["anchors"]):
+            raise ValueError("invalid literal name anchors")
+        for ref in row["anchors"]:
+            unit = entry["units"].get(ref, {})
+            if unit.get("kind") != "text" or row["name"] not in chunk["text"][unit["start"]:unit["end"]]:
+                raise ValueError("name hint outside source text")
     for key, raw in entry["objects"].items():
         obj = ObjectProof.model_validate(raw)
         if (not key.startswith("O") or obj.chunk_id != cid or obj.asset_id != chunk["asset_id"]
@@ -261,6 +273,78 @@ def validate_input(bundle, offsets, prepared):
         raise ValueError("structured manifest covers a different chunk set")
     for cid, chunk in chunks.items():
         validate_entry(prepared["chunks"][cid], chunk, assets[chunk["asset_id"]], offsets[cid])
+
+
+def add_literal_hints(bundle, prepared, names):
+    """Bind only literal occurrences of development vocabulary to original T anchors."""
+    terms = {name.strip() for name in names if 2 <= len(name.strip()) <= 30
+             or len(name.strip()) == 1 and "\u4e00" <= name.strip() <= "\u9fff"}
+    patterns = [re.compile(re.escape(term), re.I) for term in sorted(terms)]
+    entries = {}
+    for chunk in (row for row in bundle if row["record_type"] == "Chunk"):
+        entry = prepared["chunks"][chunk["chunk_id"]]
+        hits = defaultdict(set)
+        units = sorted((unit["start"], unit["end"], ref) for ref, unit in entry["units"].items()
+                       if unit["kind"] == "text")
+        starts = [start for start, _, _ in units]
+        for pattern in patterns:
+            for match in pattern.finditer(chunk["text"]):
+                _, end, ref = units[bisect_right(starts, match.start()) - 1]
+                if match.end() <= end:
+                    hits[match.group()].add(ref)
+        ranked = sorted(hits, key=lambda name: (-len(hits[name]), -len(name), name))[:72]
+        names_in_chunk = [dict(name=name, anchors=sorted(hits[name], key=lambda ref: int(ref[1:]))) for name in ranked]
+        entries[chunk["chunk_id"]] = dict(entry, literal_names=names_in_chunk)
+    return seal(entries)
+
+
+def literal_pairs(entry, chunk=None):
+    """Nearby name pairs are review candidates, never assertions or votes."""
+    pairs = []
+    text = chunk["text"] if chunk else None
+    for left, right in combinations(entry.get("literal_names", []), 2):
+        options = []
+        for a in left["anchors"]:
+            for b in right["anchors"]:
+                i, j = int(a[1:]), int(b[1:])
+                if abs(i-j) > 6:
+                    continue
+                lo, hi = sorted((i,j))
+                cue = 0
+                if text is not None:
+                    start,end = entry["units"][f"T{lo}"]["start"],entry["units"][f"T{hi}"]["end"]
+                    passage = text[start:end]
+                    # A shorter string embedded only in a longer term is not a distinct occurrence.
+                    lspans = [m.span() for m in re.finditer(re.escape(left["name"]), passage)]
+                    rspans = [m.span() for m in re.finditer(re.escape(right["name"]), passage)]
+                    if not any(x[1]<=y[0] or y[1]<=x[0] for x in lspans for y in rspans):
+                        continue
+                    cue = int(bool(re.search(r"是|称为|属于|基于|用于|用|包含|构成|包括|比较|需要", passage)))
+                options.append((-cue,abs(i-j),i,j))
+        if not options:
+            continue
+        rank,distance,a,b = min(options)
+        lo,hi = sorted((a,b))
+        pairs.append((rank,distance,lo,dict(left=left["name"],right=right["name"],left_anchor=f"T{a}",right_anchor=f"T{b}",span=f"T{lo}" if lo==hi else f"T{lo}:T{hi}")))
+    pairs.sort(key=lambda x:(x[0],x[1],x[2],x[3]["left"],x[3]["right"]))
+    return [row for _,_,_,row in pairs[:50]]
+
+
+def indexed_pairs(chunk, entry):
+    return {f"P{i}": row for i, row in enumerate(literal_pairs(entry, chunk), 1)}
+
+
+def condition_hints(chunk, entry):
+    """Exact, optional condition phrases. Selection and semantic qualification remain independent."""
+    candidates = {}
+    pattern = re.compile(r"(?:若|如果|当|只有|只要|满足条件)[^，。；：\n]{1,40}|在[^，。；：\n]{1,32}?(?:中|时)|只能(?:对|用于)[^，。；：\n]{1,38}")
+    for ref, unit in entry["units"].items():
+        if unit["kind"] != "text":
+            continue
+        passage = chunk["text"][unit["start"]:unit["end"]]
+        for match in pattern.finditer(passage):
+            candidates.setdefault(match.group(), ref)
+    return {f"C{i}": dict(text=text, anchor=ref) for i, (text, ref) in enumerate(candidates.items(), 1)}
 
 
 def relation_windows(chunk, entry):
@@ -310,7 +394,7 @@ def extended_passages(chunk, entry):
 
 
 def render(chunk, entry, *, compact_tables=False, contextual_ranges=False, preferred_passages=False,
-           extended_context=False):
+           extended_context=False, literal_context=False, indexed_context=False):
     import json
 
     def representation(obj):
@@ -342,6 +426,11 @@ def render(chunk, entry, *, compact_tables=False, contextual_ranges=False, prefe
                         continuations=dict(continuations))
     if extended_context:
         rendered = dict(extended_passages=extended_passages(chunk, entry), **rendered)
+    if literal_context:
+        rendered["literal_names"] = entry.get("literal_names", [])
+        rendered["literal_pairs"] = indexed_pairs(chunk, entry) if indexed_context else literal_pairs(entry, chunk)
+        if indexed_context:
+            rendered["condition_hints"] = condition_hints(chunk, entry)
     return json.dumps(rendered, ensure_ascii=False, separators=(",", ":"))
 
 

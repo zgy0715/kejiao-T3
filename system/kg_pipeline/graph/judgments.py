@@ -21,6 +21,18 @@ TASKS = {
     "fact": "独立核对当前单条教学陈述。只根据本次给出的原句判断对象身份、实际含义、步骤、条件、数量及方向；若涉及关系，还须直接支持该边及具体限定条件。缺少必要前提、仅提名、夸大意义、错误推断、原文转写歧义均不能支持。允许原句有口语或措辞差异，但语义和限定必须一致。只引用完整支持本条陈述的原句，不从其他学习卡、常识或另一来源补证。",
 }
 
+RELATION_ROLES = {
+    "contains": ("上位类别或整体", "下位类别或实际组成"),
+    "applied_in": ("被使用的方法、概念或结构", "实际使用它的场景、对象或算法"),
+    "prerequisite": ("必须先学习的概念", "依赖该学习前提的概念"),
+    "contrasts": ("同一比较维度的一端", "同一比较维度的另一端"),
+}
+
+
+def relation_roles(target):
+    left, right = RELATION_ROLES[target["type"]]
+    return [{"role": left, "names": target["head"]}, {"role": right, "names": target["tail"]}]
+
 
 class Answer(Model):
     verdict: Text
@@ -68,13 +80,13 @@ def judgments(base, source, stage, objects, version, *, relation_prompt="origina
 
 
 def judgment_plan(cfg, context, source, stage, objects, version, *, relation_prompt="original"):
-    if relation_prompt not in {"original", "direction-2", "direction-3", "direction-4"}:
+    if relation_prompt not in {"original", "direction-2", "direction-3", "direction-4", "direction-5", "direction-6"}:
         raise ValueError("unknown relation prompt")
     prompt = GUARD + "\n" + TASKS[stage]
     short = cfg.prompt_version in NUMBERED_VERSIONS or stage == "fact"
     if short:
         prompt += "原句编号限本次 evidence 中的键（如 E1）。依据不足时用空数组。"
-        if stage == "relation" and relation_prompt not in {"direction-3", "direction-4"}:
+        if stage == "relation" and relation_prompt not in {"direction-3", "direction-4", "direction-5", "direction-6"}:
             prompt += "同义或翻译不是包含；操作对象、输入、输出、结果或属性不是使用场景。不要基于常识补全。"
     if stage == "relation" and relation_prompt == "direction-2":
         prompt += (
@@ -84,7 +96,7 @@ def judgment_plan(cfg, context, source, stage, objects, version, *, relation_pro
             "某对象的属性、指标、数值范围、约束、术语释义和别名均不能证明结构组成，缺少其他依据判 insufficient。"
             "不得自行调换候选两端、替换类型或省略条件后判 support。"
         )
-    if stage == "relation" and relation_prompt in {"direction-3", "direction-4"}:
+    if stage == "relation" and relation_prompt in {"direction-3", "direction-4", "direction-5"}:
         prompt += (
             "contains 方向从大类到子类、整体到组成、教学主题到明确子主题。"
             "若原句说甲是乙的子类，只能证明乙 contains 甲，相反方向判 contradict。"
@@ -95,11 +107,34 @@ def judgment_plan(cfg, context, source, stage, objects, version, *, relation_pro
             "逐个核对给出的两端、类型和条件，不可补充原文没有的条件。"
             "若相邻原句共同确定被指代的概念，可以用这些连续原句证明关系。"
         )
-    if stage == "relation" and relation_prompt == "direction-4":
+    if stage == "relation" and relation_prompt in {"direction-4", "direction-5"}:
         prompt += ("对于结构定义，若原文以整体为定义对象，明确列举该结构的实际子部分及其存在条件，"
                    "或说明该子部分递归具有同一结构，contains 可由这种完整定义支持，无需出现字面'包含'。"
                    "若子部分只在非空等条件下存在，必须核对候选原样保留相应条件。"
                    "同一种结构定义中对不同组成部分采用同一判断标准。仅描述属性、比较指标、变量或两个独立对象仍不足。")
+    if stage == "relation" and relation_prompt == "direction-5":
+        prompt += ("判断分类中的方向时，‘甲是乙’的明确下位类别、‘满足某性质的乙称为甲’只支持乙 contains 甲；"
+                   "关系候选反向时判 contradict，不得把类别与整体颠倒。"
+                   "若原文明示算法使用某可复用数据结构来处理记录，或通过比较、定位等操作实际在该结构执行，"
+                   "则该方法 applied_in 数据结构有充分用途依据，适用的有序等限制应保留。"
+                   "原文只列出数据结构作为前提而没有使用过程时才判 insufficient。"
+                   "‘甲算法基于乙结构’或‘甲算法用乙方法’支持乙 applied_in 甲。"
+                   "只接受原句直接支持的真实类型和方向，不推知教学先修或跨源知识。")
+    if stage == "relation" and relation_prompt == "direction-6":
+        prompt = GUARD + "\n" + (
+            "核对给出的有向知识关系。candidate_roles 按起点、终点顺序固定写明两端的实际角色和名称。"
+            "它只是待判断的候选，不是证据。逐一核对 evidence 原句中两端的语义角色；不要根据名称出现顺序推断方向。"
+            "例如类别定义‘某性质的甲称为乙’支持甲为上位类、乙为下位类；若原文支持候选角色，判 support；"
+            "只有原文明确支持相反角色、否定关系或否定条件才判 contradict。"
+            "结构定义中真实组成及其存在条件可以支持 contains；字段、属性、别名、数值和步骤不足。"
+            "应用关系须有原文明确的使用方法、实际处理对象或实现依据；‘方法只可对某类数据结构进行’直接说明限定的操作对象，"
+            "‘某算法基于另一结构实现’说明该结构被算法使用。一般先修条件或单纯共现不足。"
+            "对口语完整肯定断言后的‘对吧、对不对’结合原句判断；真正未回答的提问或假设不支持。"
+            "限定条件必须有原文依据并且语义一致，明确的额外适用限制不得遗漏。定义性质和用途陈述本身不等于额外限制。"
+            "只使用本次连续原文；不要依赖常识、其他来源、候选角色或其他关系补证。"
+            "最终核对 reason 与 verdict 一致：若 reason 说明两个角色与候选一致，不得输出 contradict；"
+            "若 reason 说明候选角色颠倒，不得输出 support。原句编号限本次 evidence 的键。"
+        )
     if cfg.prompt_version in COURSE_MAPPING_VERSIONS and stage == "explanation":
         prompt += (
             "可由连续的标题、正文和例子共同独立解释可复用概念。"
@@ -141,6 +176,8 @@ def judgment_plan(cfg, context, source, stage, objects, version, *, relation_pro
         if short:
             data, aliases = short_input(data, refs)
             validate = partial(short_vote, stage, aliases)
+        if stage == "relation" and relation_prompt == "direction-6":
+            data = dict(data, candidate_roles=relation_roles(data["target"]))
         body = dict(model=cfg.model, temperature=cfg.temperature, max_tokens=cfg.max_tokens,
                     response_format={"type": "json_object"}, messages=[
             {"role": "system", "content": prompt},

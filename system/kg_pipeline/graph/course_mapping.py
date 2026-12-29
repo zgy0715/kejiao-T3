@@ -1,12 +1,13 @@
 """One verified terminology mapping for the course; evidence remains source-local."""
 
 from collections import Counter
+from itertools import combinations
 from decimal import Decimal
 
 from ..contracts import stable_id, validate_bundle
 from ..llm.plan import digest, money
 from .judgments import decide, judgments
-from .names import candidates, freeze, normalize
+from .names import candidates, freeze, normalize, positive_components
 
 
 def members_for(sources, lexicon):
@@ -25,33 +26,64 @@ def triples(members):
 
 
 def version_for(course, receipt):
-    return stable_id("mapping", course, ["course-1", digest(receipt)])
+    return stable_id("mapping", course, ["course-2" if receipt.get("resolution_policy") else "course-1", digest(receipt)])
 
 
 def build_mapping(sources, lexicon, base, run, root, charges):
     members, evidence = members_for(sources, lexicon)
-    pairs, scores = candidates(triples(members), lexicon)
-    inputs = {}
-    for key in pairs:
-        rows = [members[mid] for mid in key.split("|")]
-        pair = [{k: row[k] for k in ("name", "evidence_id")} for row in rows]
-        inputs[key] = dict(target=dict(pair=pair),
-                           evidence={row["evidence_id"]: evidence[row["evidence_id"]] for row in rows})
+    from .extraction import FORMAL_VERSIONS, ROLE_VERSIONS
+    refined = base.config.prompt_version in FORMAL_VERSIONS
+    representatives = None
+    if refined:
+        representatives = {}
+        for mid, row in sorted(members.items(), key=lambda item: (
+                -min(320, len(evidence[item[1]["evidence_id"]])), item[1]["source"] != "ppt", item[0])):
+            representatives.setdefault(normalize(row["name"]), mid)
+    pairs, scores = candidates(triples(members), lexicon, representatives=representatives,
+                               composite_names=base.config.prompt_version in ROLE_VERSIONS)
+    inputs, records, decisions = {}, [], []
 
-    records, decisions = [], []
-    job = None
-    if inputs:
-        plan = judgments(base, "course", "synonym", inputs, digest(lexicon.model_dump()))
+    def evaluate(selected, version):
+        if not selected:
+            return None
+        objects = {}
+        for key in selected:
+            rows = [members[mid] for mid in key.split("|")]
+            pair = [{k: row[k] for k in ("name", "evidence_id")} for row in rows]
+            objects[key] = dict(target=dict(pair=pair),
+                                evidence={row["evidence_id"]: evidence[row["evidence_id"]] for row in rows})
+        inputs.update(objects)
+        plan = judgments(base, "course", "synonym", objects, version)
         credentials, _ = run(plan)
-        decisions = decide(plan, root)
-        records = credentials + decisions
-        job = plan.job_id
+        votes = decide(plan, root)
+        decisions.extend(votes)
+        records.extend(credentials + votes)
         validate_bundle(records)
+        return plan.job_id
+
+    lexicon_hash = digest(lexicon.model_dump())
+    job = evaluate(pairs, lexicon_hash)
+    closure = {}
+    closure_job = None
+    if refined:
+        verdicts = {decision["target_id"]: decision["verdict"] for decision in decisions}
+        existing = {tuple(pair) for pair in pairs.values()}
+        for component in positive_components(pairs, verdicts):
+            # Bound supplementary verification. Large components remain conservative, direct groups.
+            if len(component) <= 12:
+                for left, right in combinations(sorted(component), 2):
+                    if (left, right) not in existing:
+                        key = "|".join(sorted((representatives[left], representatives[right])))
+                        closure[key] = (left, right)
+        closure_job = evaluate(closure, digest([lexicon_hash, "closure-1"]))
+        pairs.update(closure)
     receipt = dict(job_id=job, members=members, pairs=pairs, scores=scores, inputs=inputs,
                    alias_heads=sorted(lexicon.aliases), encoder_revision=lexicon.revision,
-                   lexicon_hash=digest(lexicon.model_dump()), records=records,
+                   lexicon_hash=lexicon_hash, records=records,
                    accounting={r["attempt_id"]: charges[r["attempt_id"]]
                                for r in records if r["record_type"] == "Attempt"})
+    if refined:
+        receipt.update(resolution_policy="verified-subgroups-2", closure_pairs=sorted(closure), closure_job_id=closure_job)
     ids, conflicts = resolve_receipt(base.metadata["course_id"], receipt)
     for src in sources:
         src.apply_identities(ids, conflicts, scores, decisions, lexicon)
@@ -94,7 +126,8 @@ def resolve_receipt(course, receipt):
         if decision["verdict"] != verdict:
             raise ValueError("mapping verdict differs from votes")
         verdicts[key] = verdict
-    return freeze(course, triples(members), pairs, verdicts, receipt["alias_heads"])
+    return freeze(course, triples(members), pairs, verdicts, receipt["alias_heads"],
+                  policy=receipt.get("resolution_policy", "connected-1"))
 
 
 def verify_mapping(graph):

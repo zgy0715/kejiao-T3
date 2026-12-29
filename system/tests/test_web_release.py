@@ -55,6 +55,23 @@ def test_trial_notes_are_scoped_to_a_release_and_known_edges(client, tmp_path):
     assert client.get("/api/meta").status_code == 409
 
 
+def test_learning_release_keeps_local_relationship_review_notes(client, tmp_path):
+    from kg_pipeline.portal.http import metadata
+    from kg_pipeline.portal.release import read
+
+    current, = client.get("/api/meta").json["courses"]
+    rid = current["release_id"]
+    bundle = read(tmp_path / "releases", rid)
+    edge = bundle["report"]["edges"][0]["id"]
+    path = tmp_path / "indexes" / "trial-notes.json"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps({"releases": {rid: {edge: "核对方向"}}}), "utf8")
+    bundle["release"]["purpose"] = "learning"
+    assert metadata(bundle, tmp_path)["trial_notes"] == {edge: "核对方向"}
+    bundle["release"]["purpose"] = "experiment"
+    assert metadata(bundle, tmp_path)["trial_notes"] == {}
+
+
 def test_online_question_is_opt_in_budgeted_and_verifies_each_fact(client, tmp_path):
     from kg_pipeline.llm import Config
     from kg_pipeline.portal.model_question import QuestionService

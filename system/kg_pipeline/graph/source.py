@@ -7,12 +7,37 @@ from ..contracts import stable_id, relation_key
 from ..llm.plan import digest
 from ..preparation.segments import trace
 from .extraction import (COMPACT_VERSIONS, COMPLETION_VERSIONS, COURSE_MAPPING_VERSIONS, INDEPENDENT_VERSIONS,
-                         STRUCTURED_VERSIONS, Citation, locate)
+                         STRUCTURED_VERSIONS, FORMAL_VERSIONS, HINT_VERSIONS, ROLE_VERSIONS, PAIR_VERSION, Citation, locate)
 from .names import candidates, freeze, normalize
 
 
 def by_run(rows):
     return sorted({row["run_id"] for row in rows})
+
+
+def direction_correction(head, tail, kind, quote, *, explicit_equation=False):
+    """Correct an explicitly reversed textual definition or application before voting."""
+    left, right = (re.escape(re.split(r"[（(]", name, maxsplit=1)[0].strip()) for name in (head, tail))
+    if not left or not right or left == right:
+        return None
+    ending = r"(?=[，。；、：\s（(]|$)"
+    if kind == "contains":
+        def subclass(child, parent):
+            suffix = r"(?:\s*[（(][^）)\n]{1,100}[）)])?"
+            direct = rf"{child}{suffix}\s*(?:一定|也)?(?:是|属于)\s*(?:一种|一类|特殊的)?{parent}{ending}"
+            definition = rf"{child}{suffix}\s*[：:\n]\s*[^。；\n]{{0,100}}的{parent}{ending}"
+            named = rf"(?:的|[，、：\s]){parent}{ending}[^；]{{0,170}}?称为\s*{child}{ending}"
+            equation = rf"的\s*{parent}\s*(?:均|就|即|也)?(?:是|叫做|称为)\s*{child}{ending}"
+            patterns = (direct, definition, named, equation) if explicit_equation else (direct, definition, named)
+            return any(re.search(pattern, quote, flags=re.I) for pattern in patterns)
+        if subclass(left, right) and not subclass(right, left):
+            return "explicit_class_definition"
+    if kind == "applied_in":
+        def basis(method, tool):
+            return re.search(rf"{method}[^。；\n]{{0,32}}基于[^。；\n]{{0,30}}{tool}{ending}", quote, flags=re.I)
+        if basis(left, right) and not basis(right, left):
+            return "explicit_application_basis"
+    return None
 
 
 class Source:
@@ -128,6 +153,8 @@ class Source:
                 row.update(request_id=task.request_id, condition_status=edge.condition_status, polarity=edge.polarity)
             if self.prompt_version in COMPACT_VERSIONS:
                 row["span_ref"] = edge.span_ref
+                if self.prompt_version in FORMAL_VERSIONS:
+                    row["raw_condition"] = edge.raw_condition
             if self.prompt_version in COURSE_MAPPING_VERSIONS and edge.type == "contains":
                 child = re.escape(result.items[edge.head].name)
                 parent = re.escape(result.items[edge.tail].name)
@@ -139,6 +166,14 @@ class Source:
                     row["direction_basis"] = "explicit_subclass_phrase"
                     if self.prompt_version in COMPLETION_VERSIONS:
                         row["head_ref"], row["tail_ref"] = row["tail_ref"], row["head_ref"]
+            if self.prompt_version in HINT_VERSIONS and "raw_endpoints" not in row:
+                correction = direction_correction(result.items[edge.head].name, result.items[edge.tail].name,
+                                                  edge.type, edge.quote, explicit_equation=self.prompt_version in ROLE_VERSIONS)
+                if correction:
+                    row["raw_endpoints"] = [row["head"], row["tail"]]
+                    row["head"], row["tail"] = row["tail"], row["head"]
+                    row["head_ref"], row["tail_ref"] = row["tail_ref"], row["head_ref"]
+                    row["direction_basis"] = correction
             self.edges.append(row)
         if self.prompt_version in COMPLETION_VERSIONS:
             from .completion_reply import coverage
@@ -149,6 +184,8 @@ class Source:
             items, edges = self.audit["items"][item_start:], self.edges[edge_start:]
             self.audit["extraction_receipts"][task.request_id] = dict(lane=task.lane, object_reviews=reviews,
                 coverage=coverage(self.structured_entries[task.chunk_id], items, edges, reviews))
+            if self.prompt_version == PAIR_VERSION and task.lane == "relations":
+                self.audit["extraction_receipts"][task.request_id]["pair_review"] = result.pair_review
 
     def review(self, target, refs, rows=()):
         result = dict(target=target, evidence={key: self.evidence[key]["quote"] for key in sorted(set(refs))})

@@ -155,9 +155,12 @@ def _check_scope(scope, records, chunks, *, diagnostic=False):
             raise ValueError("invalid diagnostic trial coverage")
     elif scope.purpose != "trial":
         fields = scope.model_dump(exclude={"record_type", "schema_version", "course_id", "scope_id"})
-        if scope.scope_id != stable_id("scope", scope.course_id, ["frozen-1", fields]):
+        reviewed = (scope.purpose == "learning" and scope.scope_id == stable_id(
+            "scope", scope.course_id, ["frozen-learning-2", fields]))
+        if not reviewed and scope.scope_id != stable_id("scope", scope.course_id, ["frozen-1", fields]):
             raise ValueError("unverified frozen scope")
-        expected = {k for k, v in scope.coverage.model_dump().items() if v == "complete"}
+        states = {"complete", "partial"} if reviewed else {"complete"}
+        expected = {k for k, v in scope.coverage.model_dump().items() if v in states}
     if (any(r.course_id != scope.course_id for r in records)
             or {c.source_kind for c in chunks} != expected or len({c.dataset_version for c in chunks}) != 1):
         raise ValueError("expected one course, planned sources and one dataset version")
@@ -216,7 +219,8 @@ def plan_extraction(bundle: list[dict], config: Config, *, render=None, rendered
     if scope.purpose != "trial":
         if config.experiment == "development":
             raise ValueError("use a separate experiment ID for a frozen scope")
-        metadata.update(protocol="frozen-1", purpose=scope.purpose,
+        metadata.update(protocol="frozen-learning-2" if scope.scope_id == stable_id(
+                            "scope", course, ["frozen-learning-2", fields]) else "frozen-1", purpose=scope.purpose,
                         source_inputs={s: digest([c.model_dump() for c in chunks if c.source_kind == s])
                                        for s in sorted({c.source_kind for c in chunks})})
     elif diagnostic:

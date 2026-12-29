@@ -11,10 +11,14 @@ from ..preparation.segments import trace
 from .extraction import (COMPLETION_SELECTION_POLICY, INDEPENDENT_SELECTION_POLICY, RELATION_EXTRACTION_PROMPT,
                          CONTEXT_SELECTION_POLICY, CONTEXT_TEACHING_PROMPT, CONTEXT_RELATION_PROMPT,
                          CONTINUATION_SELECTION_POLICY, CONTINUATION_TEACHING_PROMPT,
+                         FORMAL_SELECTION_POLICY, FORMAL_TEACHING_PROMPT, FORMAL_RELATION_PROMPT,
+                         HINT_SELECTION_POLICY, HINT_TEACHING_PROMPT, HINT_RELATION_PROMPT,
+                         ROLE_SELECTION_POLICY, ROLE_TEACHING_PROMPT, ROLE_RELATION_PROMPT,
+                         PAIR_SELECTION_POLICY, PAIR_TEACHING_PROMPT, PAIR_RELATION_PROMPT,
                          QUALITY_SELECTION_POLICY, QUALITY_TEACHING_PROMPT, QUALITY_RELATION_PROMPT,
                          TEACHING_PROMPT, Citation, locate)
 from .independent_reply import select_name, select_primary
-from .quality_reply import contextual_units, span_units
+from .quality_reply import contextual_units, span_units, trim_condition
 from .snapshot import supported
 from .structured import POLICY, stable_object_context, validate_entry
 from .structured_reply import NamedStructuredDetail, _selection, inspect_role
@@ -50,9 +54,15 @@ def _verify(graph):
                 or metadata["source_inputs"] != {source: digest([chunks[cid] for cid in sorted(chunks)])}):
             raise ValueError("diagnostic trial scope differs")
     if selection_policy not in (None, INDEPENDENT_SELECTION_POLICY, COMPLETION_SELECTION_POLICY,
-                                QUALITY_SELECTION_POLICY, CONTEXT_SELECTION_POLICY, CONTINUATION_SELECTION_POLICY):
+                                QUALITY_SELECTION_POLICY, CONTEXT_SELECTION_POLICY, CONTINUATION_SELECTION_POLICY, FORMAL_SELECTION_POLICY, HINT_SELECTION_POLICY, ROLE_SELECTION_POLICY, PAIR_SELECTION_POLICY):
         raise ValueError("unknown structured selection policy")
-    extended = selection_policy == CONTINUATION_SELECTION_POLICY
+    paired = selection_policy == PAIR_SELECTION_POLICY
+    roles = selection_policy in {ROLE_SELECTION_POLICY, PAIR_SELECTION_POLICY}
+    hints = selection_policy in {HINT_SELECTION_POLICY, ROLE_SELECTION_POLICY, PAIR_SELECTION_POLICY}
+    formal = hints or selection_policy == FORMAL_SELECTION_POLICY
+    if formal and audit.get("course_mapping", {}).get("resolution_policy") != "verified-subgroups-2":
+        raise ValueError("formal course mapping policy differs")
+    extended = selection_policy == CONTINUATION_SELECTION_POLICY or formal
     contextual = selection_policy == CONTEXT_SELECTION_POLICY or extended
     quality = selection_policy == QUALITY_SELECTION_POLICY or contextual
     completion = selection_policy == COMPLETION_SELECTION_POLICY or quality
@@ -80,9 +90,9 @@ def _verify(graph):
     lanes = {}
     if completion:
         inputs = metadata["extraction_inputs"]
-        teaching_prompt = (CONTINUATION_TEACHING_PROMPT if extended else CONTEXT_TEACHING_PROMPT if contextual
+        teaching_prompt = (PAIR_TEACHING_PROMPT if paired else ROLE_TEACHING_PROMPT if roles else HINT_TEACHING_PROMPT if hints else FORMAL_TEACHING_PROMPT if formal else CONTINUATION_TEACHING_PROMPT if extended else CONTEXT_TEACHING_PROMPT if contextual
                            else QUALITY_TEACHING_PROMPT if quality else TEACHING_PROMPT)
-        relation_prompt = CONTEXT_RELATION_PROMPT if contextual else QUALITY_RELATION_PROMPT if quality else RELATION_EXTRACTION_PROMPT
+        relation_prompt = PAIR_RELATION_PROMPT if paired else ROLE_RELATION_PROMPT if roles else HINT_RELATION_PROMPT if hints else FORMAL_RELATION_PROMPT if formal else CONTEXT_RELATION_PROMPT if contextual else QUALITY_RELATION_PROMPT if quality else RELATION_EXTRACTION_PROMPT
         if (metadata["prompt_hash"] != sha256((GUARD + "\n" + teaching_prompt).encode()).hexdigest()
                 or metadata["relation_extraction_prompt_hash"] != sha256((GUARD + "\n" + relation_prompt).encode()).hexdigest()
                 or any(set(inputs[c]) != {"teaching", "relations"} or len(set(inputs[c].values())) != 2 for c in chunks)):
@@ -189,6 +199,11 @@ def _verify(graph):
         if (any(m["run_id"] != row["run_id"] or m["chunk_id"] != row["chunk_id"] for m in (head, tail))
                 or row["condition"] and row["condition"] not in text["quote"]):
             raise ValueError("structured relation selection differs")
+        if formal and (not isinstance(row.get("raw_condition"), str)
+                       or row["raw_condition"] and row["raw_condition"] not in text["quote"]
+                       or trim_condition(row["raw_condition"]) != row["condition"]
+                       or bool(row["raw_condition"].strip()) != bool(row["condition"])):
+            raise ValueError("formal condition differs from original")
         if independent and (row["head_ref"] != item_rows[row["head"]]["local_id"]
                 or row["tail_ref"] != item_rows[row["tail"]]["local_id"] or row["head_ref"] == row["tail_ref"]):
             raise ValueError("independent relation endpoint differs")
@@ -206,13 +221,24 @@ def _verify(graph):
             if contextual:
                 anchors = [(item_rows[row[end]]["clean_name"], item_rows[row[end]]["name_selected_units"][0])
                            for end in ("head", "tail")]
-                selected = contextual_units(chunks[row["chunk_id"]], entry, row["span_ref"], anchors)
+                selected = contextual_units(chunks[row["chunk_id"]], entry, row["span_ref"], anchors, closed_range=formal)
             else:
                 selected = span_units(entry, row["span_ref"])
             if (row["selected_units"] != selected + row["object_refs"]
                     or row["basis"] != text["quote"]
                     or any(item_rows[row[end]]["clean_name"] not in text["quote"] for end in ("head", "tail"))):
                 raise ValueError("compact relation span differs from selected original")
+        if hints:
+            from .source import direction_correction
+            raw = row.get("raw_endpoints")
+            basis = row.get("direction_basis")
+            if basis in {"explicit_class_definition", "explicit_application_basis"}:
+                if raw != [row["tail"], row["head"]] or direction_correction(
+                        item_rows[raw[0]]["clean_name"], item_rows[raw[1]]["clean_name"], row["type"], text["quote"], explicit_equation=roles) != basis:
+                    raise ValueError("formal direction correction differs from original")
+            elif not raw and direction_correction(item_rows[row["head"]]["clean_name"],
+                                                   item_rows[row["tail"]]["clean_name"], row["type"], text["quote"], explicit_equation=roles):
+                raise ValueError("formal explicit direction was not corrected")
         h, t = head["concept_id"], tail["concept_id"]
         if h and t and h != t:
             grouped[relation_key(h, row["type"], t)].append(row)
@@ -250,6 +276,21 @@ def _verify(graph):
                     raise ValueError("unanchored table filter evidence")
             if receipt["coverage"] != coverage(entry, rows, edges, reviews):
                 raise ValueError("independent object coverage differs")
+            if paired and lane == "relations":
+                from .pair_reply import check_pair_relations
+                review = receipt["pair_review"]
+                decoded = check_pair_relations(chunk, entry["offsets"], entry, review["raw"])
+                expected_items = [(item.local_id, item.name, item.name_selected_units) for item in decoded.items]
+                actual_items = [(row["local_id"], row["clean_name"], row["name_selected_units"]) for row in rows]
+                expected_edges = [(edge.head_ref, edge.tail_ref, edge.type, edge.span_ref, edge.raw_condition,
+                                   edge.selected_units) for edge in decoded.relations]
+                actual_edges = []
+                for row in edges:
+                    endpoints = row.get("raw_endpoints", [row["head"], row["tail"]])
+                    actual_edges.append((item_rows[endpoints[0]]["local_id"], item_rows[endpoints[1]]["local_id"],
+                                         row["type"], row["span_ref"], row["raw_condition"], row["selected_units"]))
+                if decoded.pair_review != review or expected_items != actual_items or expected_edges != actual_edges:
+                    raise ValueError("indexed relationship review differs from original")
 
     expected_explanations = {cid: rows for cid, rows in explained.items() if len(_rounds(rows)) >= 2}
     condition_receipts, stable_groups = {}, {}

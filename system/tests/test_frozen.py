@@ -58,6 +58,11 @@ def test_two_lectures_freeze_once_per_page_and_separate_request_keys(scope, tmp_
     learning = extraction_plan(other, config, maps)
     assert not {t.request_id for t in plan.tasks} & {t.request_id for t in learning.tasks}
     assert plan.metadata["scope_id"] != learning.metadata["scope_id"]
+    reviewed, maps = freeze(tmp_path, dict(scope, purpose="learning", coverage={"ppt": "partial", "sub": "partial"}))
+    reviewed_plan = extraction_plan(reviewed, config, maps)
+    assert reviewed_plan.metadata["protocol"] == "frozen-learning-2"
+    assert len(reviewed_plan.tasks) == len(plan.tasks)
+    assert not {t.request_id for t in reviewed_plan.tasks} & {t.request_id for t in learning.tasks}
 
 
 def synthetic(body, timeout):
@@ -114,6 +119,10 @@ def test_scope_cli_requires_explicit_review_and_binding(scope, tmp_path, capsys)
     assert main(args) == 0
     estimate = json.loads(capsys.readouterr().out)
     assert estimate["purpose"] == "experiment" and estimate["requests"] == 15
+    selection.write_text(json.dumps(scope | {"purpose": "learning", "coverage": {"ppt": "partial", "sub": "partial"}}), "utf8")
+    assert main(args) == 0
+    estimate = json.loads(capsys.readouterr().out)
+    assert estimate["purpose"] == "learning" and estimate["requests"] == 15
     assert not (tmp_path / "data/runs").exists()
     bundle, maps = freeze(tmp_path, scope)
     with pytest.raises(ValueError):
@@ -170,3 +179,33 @@ def test_subtitle_only_learning_and_incomplete_experiment(scope, tmp_path):
     with pytest.raises(ValueError):
         publish(root, directory, None, None)
     assert [b["release"] for b in current(root)] == [release]
+
+
+def test_reviewed_partial_learning_retains_sources_without_experiment(scope, tmp_path):
+    from kg_pipeline.preparation.frozen import freeze_learning_materials
+
+    materials, offsets = freeze(tmp_path, scope)
+    reviewed = freeze_learning_materials(tmp_path / "data", tmp_path,
+        tmp_path / "data/manifests/prepare.local.json", materials, offsets,
+        checked_on="2026-12-29", basis="reviewed local learning range",
+        coverage={"ppt": "complete", "sub": "partial"})
+    cfg = Config(experiment="new-learning", account="unit", provider="unit", model="unit",
+                 budget_cny="4", input_token_cap=20000, input_cny_per_million="1", output_cny_per_million="2")
+    lexicon = Lexicon(model="fixture", revision="1", tokenizer="whole",
+                      vectors={n: [float(i == j) for i in range(3)] for j,n in enumerate("甲乙丙")})
+    plan = extraction_plan(reviewed, cfg, offsets)
+    assert plan.metadata["protocol"] == "frozen-learning-2"
+    result = build(reviewed, cfg, lexicon, tmp_path, synthetic, offsets=offsets)
+    graphs = list(result["graphs"].values())
+    assert len(graphs) == 2 and all(g["purpose"] == "learning" for g in graphs)
+    from kg_pipeline.graph.cli import verify_graph
+    for graph in graphs:
+        verify_graph(graph)
+    report = analyze(*graphs)
+    assert report["comparison"] is None and report["unavailable"] == "incomplete_coverage"
+    published = publish(tmp_path / "releases", export(tmp_path, graphs, report), None, None)
+    assert published["purpose"] == "learning"
+    changed = [dict(row, text="伪造") if row["record_type"] == "Chunk" else row for row in materials]
+    with pytest.raises(ValueError):
+        freeze_learning_materials(tmp_path / "data", tmp_path, tmp_path / "data/manifests/prepare.local.json",
+            changed, offsets, checked_on="2026-12-29", basis="review", coverage={"ppt":"complete", "sub":"partial"})

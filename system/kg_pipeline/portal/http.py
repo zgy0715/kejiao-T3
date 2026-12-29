@@ -17,7 +17,7 @@ def metadata(bundle, data=None):
         if r["record_type"] == "Snapshot":
             views[r["source_kind"]] = r["snapshot_id"]
     notes = {}
-    if data is not None and release["purpose"] == "trial":
+    if data is not None and release["purpose"] in {"trial", "learning"}:
         path = data / "indexes/trial-notes.json"
         if path.exists():
             index = load(path)

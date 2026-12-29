@@ -12,6 +12,12 @@ from .structured_reply import Envelope
 
 class CompactEdge(CompletionEdge):
     span_ref: Text
+    raw_condition: str | None = None
+
+
+def trim_condition(condition):
+    """Remove only outer sentence delimiters, never mathematical or lexical content."""
+    return condition.strip().strip("，。；：、").strip()
 
 
 class CompactExtraction(CompletionExtraction):
@@ -28,13 +34,19 @@ def contiguous_bounds(entry, refs):
     return start, end
 
 
-def span_units(entry, span, *, contextual=False):
+def span_units(entry, span, *, contextual=False, closed_range=False):
     if span in entry["units"]:
         return [span]
     if contextual and re.fullmatch(r"D[1-9][0-9]*:D[1-9][0-9]*", span):
         refs = list(dict.fromkeys(span.split(":")))
         if any(ref not in entry["units"] for ref in refs):
             raise ProviderError("invalid_relation_span")
+        if closed_range and len(refs) == 2:
+            first, last = (entry["units"][ref] for ref in refs)
+            if first["start"] > last["start"] or first["end"] > last["end"]:
+                raise ProviderError("invalid_relation_span")
+            refs += [key for key, unit in entry["units"].items() if unit["kind"] == "text"
+                     and first["start"] <= unit["start"] and unit["end"] <= last["end"]]
         contiguous_bounds(entry, refs)
         return refs
     match = re.fullmatch(r"T([1-9][0-9]*):T([1-9][0-9]*)", span)
@@ -49,9 +61,9 @@ def span_units(entry, span, *, contextual=False):
     return refs
 
 
-def contextual_units(chunk, entry, span, anchors):
+def contextual_units(chunk, entry, span, anchors, *, closed_range=False):
     """Join only selected, contiguous originals from this independent relation reply."""
-    refs = span_units(entry, span, contextual=True)
+    refs = span_units(entry, span, contextual=True, closed_range=closed_range)
     start, end = contiguous_bounds(entry, refs)
     literal = chunk["text"][start:end]
     for name, anchor in anchors:
@@ -68,7 +80,7 @@ def endpoint_row(raw):
     return dict(id=local_id, name=name, name_evidence=[anchor], role="reference")
 
 
-def check_compact_relations(chunk, offsets, entry, data, *, contextual=False):
+def check_compact_relations(chunk, offsets, entry, data, *, contextual=False, closed_range=False):
     envelope = Envelope.model_validate(data)
     items = [endpoint_row(raw) for raw in envelope.items]
     for raw in envelope.relations:
@@ -93,7 +105,7 @@ def check_compact_relations(chunk, offsets, entry, data, *, contextual=False):
                     raise ProviderError("invalid_endpoint")
                 selected = [result.items[endpoints[key]] for key in (head, tail)]
                 anchors = [(item.name, item.name_selected_units[0]) for item in selected]
-                refs = contextual_units(chunk, entry, span, anchors) + objects
+                refs = contextual_units(chunk, entry, span, anchors, closed_range=closed_range) + objects
             else:
                 refs = span_units(entry, span) + objects
             candidate = dict(head=head, tail=tail, type=kind, basis="所选连续原文", evidence=refs,
@@ -102,8 +114,13 @@ def check_compact_relations(chunk, offsets, entry, data, *, contextual=False):
             edge = qualified_relation(chunk, offsets, entry, candidate, endpoints)
             if any(result.items[end].name not in edge.quote for end in (edge.head, edge.tail)):
                 raise ProviderError("missing_relation_endpoint_context")
-            result.relations.append(CompactEdge.model_validate(edge.model_dump() | {
-                "span_ref": span, "basis": edge.quote}))
+            fields = {"span_ref": span, "basis": edge.quote}
+            if closed_range:
+                trimmed = trim_condition(edge.condition)
+                if bool(trimmed) != bool(edge.condition.strip()):
+                    raise ProviderError("empty_relation_condition")
+                fields.update(raw_condition=edge.condition, condition=trimmed)
+            result.relations.append(CompactEdge.model_validate(edge.model_dump() | fields))
         except (ValidationError, ProviderError) as exc:
             reject(result, "relation", index, raw, exc)
     return result

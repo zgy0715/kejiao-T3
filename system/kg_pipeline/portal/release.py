@@ -22,7 +22,9 @@ def publish(root, directory, review_path, media_path):
         ]
         comparison = report["comparison"]
         if report["purpose"] != "trial":
-            planned = {k for k, v in report["coverage"].items() if v == "complete"}
+            reviewed = all(src.audit.get("frozen_plan", {}).get("protocol") == "frozen-learning-2" for src in inputs)
+            states = {"complete", "partial"} if reviewed else {"complete"}
+            planned = {k for k, v in report["coverage"].items() if v in states}
             if {src.kind for src in inputs} != planned:
                 raise ValueError("incomplete frozen publication")
         snap = report["snapshot"]

@@ -366,7 +366,7 @@ export function Learn({ meta, all }: { meta: Meta; all: Graph }) {
         {s.edge ? (
           <>
             <button onClick={back}>← 返回</button>
-            {meta.trial_notes[s.edge.id] && <p className="warning"><b>试跑待复核　</b>{meta.trial_notes[s.edge.id]}</p>}
+            {meta.trial_notes[s.edge.id] && <p className="warning"><b>关系待复核　</b>{meta.trial_notes[s.edge.id]}</p>}
             <EdgeInfo edge={s.edge} names={names} p={p} pick={pick} />
           </>
         ) : d ? (

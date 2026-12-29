@@ -34,10 +34,10 @@ class Input:
         actual = [(r["run_id"], r["object_key"]) for r in self.rows["Request"] if r["run_id"]]
         # Source verification has already matched every lane to its exact request hash.
         from ..graph.extraction import (COMPLETION_SELECTION_POLICY, QUALITY_SELECTION_POLICY,
-                                        CONTEXT_SELECTION_POLICY, CONTINUATION_SELECTION_POLICY)
+                                        CONTEXT_SELECTION_POLICY, CONTINUATION_SELECTION_POLICY, FORMAL_SELECTION_POLICY, HINT_SELECTION_POLICY, ROLE_SELECTION_POLICY, PAIR_SELECTION_POLICY)
         policy = self.audit.get("structured_input",{}).get("plan_metadata",{}).get("structured_selection_policy")
         lanes = 2 if policy in {COMPLETION_SELECTION_POLICY,QUALITY_SELECTION_POLICY,
-                                CONTEXT_SELECTION_POLICY,CONTINUATION_SELECTION_POLICY} else 1
+                                CONTEXT_SELECTION_POLICY,CONTINUATION_SELECTION_POLICY,FORMAL_SELECTION_POLICY,HINT_SELECTION_POLICY,ROLE_SELECTION_POLICY,PAIR_SELECTION_POLICY} else 1
         if (not planned or Counter(actual) != Counter({pair:lanes for pair in planned})
                 or set(self.runs) != set(self.snap["run_ids"])
                 or any(r["status"] != "complete" for r in self.rows["Request"])

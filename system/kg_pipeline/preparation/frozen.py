@@ -35,7 +35,9 @@ def frozen_input(data, root, plan_path, selection):
             or len(selected) != len(spec.segments)):
         raise ValueError("unconfirmed, stale or duplicate segment selection")
     coverage = spec.coverage.model_dump()
-    sources = {k for k, status in coverage.items() if status == "complete"}
+    partial_learning = spec.purpose == "learning" and "partial" in coverage.values()
+    states = {"complete", "partial"} if partial_learning else {"complete"}
+    sources = {k for k, status in coverage.items() if status in states}
     if not sources or (spec.purpose == "experiment" and len(sources) != 2):
         raise ValueError("insufficient confirmed sources for this purpose")
     chapter = f"chapter:{spec.course}:{spec.chapter}"
@@ -81,8 +83,75 @@ def frozen_input(data, root, plan_path, selection):
     fields = dict(purpose=spec.purpose, segment_ids=sorted(seen), page_ranges=pages,
                   coverage=coverage, excluded_spans=[], development_overlap=spec.development_overlap,
                   basis=f"{spec.checked_on} · {spec.basis}", manifest_hash=digest(records + chunks))
+    protocol = REVIEWED_LEARNING if partial_learning else "frozen-1"
     scope = record("Scope", spec.course, **fields,
-                   scope_id=stable_id("scope", spec.course, ["frozen-1", fields]))
+                   scope_id=stable_id("scope", spec.course, [protocol, fields]))
     bundle = [*records, scope, *chunks]
     validate_bundle(bundle)
     return bundle, offsets
+
+
+REVIEWED_LEARNING = "frozen-learning-2"
+
+
+def freeze_learning_materials(data, root, plan_path, bundle, offsets, *, checked_on, basis, coverage):
+    """Verify an explicitly selected local learning scope against unchanged prepared originals.
+
+    Partial coverage is preserved for a source whose selected materials are usable but whose
+    complete teaching coverage is not established. A new immutable learning identity binds the
+    exact selected pages, subtitle positions, exclusions and review basis.
+    """
+    from collections import defaultdict
+    from .pipeline import verify_positions
+
+    date.fromisoformat(checked_on)
+    if not basis.strip():
+        raise ValueError("learning scope needs a review basis")
+    folder, report = _verified(data, root, plan_path)
+    validate_bundle(bundle)
+    old, = [row for row in bundle if row["record_type"] == "Scope"]
+    materials = [row for row in bundle if row["record_type"] != "Scope"]
+    chunks = [row for row in materials if row["record_type"] == "Chunk"]
+    assets = {row["asset_id"]: row for row in materials if row["record_type"] == "Asset"}
+    registered = {row["asset_id"]: row for row in read(folder / "assets.json")}
+    if any(registered.get(aid) != asset for aid, asset in assets.items()):
+        raise ValueError("learning asset differs from verified preparation")
+    coverage = Coverage.model_validate(coverage).model_dump()
+    selected_sources = {row["source_kind"] for row in chunks}
+    if (selected_sources != {kind for kind, status in coverage.items() if status in {"complete", "partial"}}
+            or any(coverage[k] == "complete" and old["coverage"][k] != "complete" for k in selected_sources)
+            or set(offsets) != {row["chunk_id"] for row in chunks}):
+        raise ValueError("learning selection or confirmed coverage differs")
+    originals = defaultdict(dict)
+    for row in _lines(folder, "originals.jsonl"):
+        aid = row["asset_id"]
+        if aid not in assets:
+            continue
+        key = row.get("page_no", row.get("entry_id"))
+        fields = ("page_no", "text") if "page_no" in row else ("entry_id", "start_ms", "end_ms", "text")
+        originals[aid][key] = {field: row[field] for field in fields}
+    for chunk in chunks:
+        rows = originals[chunk["asset_id"]]
+        verify_positions(list(rows.values()), [(chunk, offsets[chunk["chunk_id"]])])
+    for exclusion in old["excluded_spans"]:
+        span = exclusion["span"]
+        raw = originals[exclusion["asset_id"]].get(span.get("page_no", span.get("entry_id")))
+        if not raw or not 0 <= span["start"] < span["end"] <= len(raw["text"]):
+            raise ValueError("learning exclusion outside verified original")
+    # Verify selected segment ranges lie within a registered teaching interval of the same chapter.
+    known = [segment for lecture in read(folder / "lectures.json") for segment in lecture["segments"]]
+    for lecture in (row for row in materials if row["record_type"] == "LectureMap"):
+        for segment in lecture["segments"]:
+            if segment["segment_id"] not in old["segment_ids"]:
+                continue
+            if not any(s["asset_id"] == segment["asset_id"] and s["chapter_ids"] == segment["chapter_ids"]
+                       and s["start_ms"] <= segment["start_ms"] <= segment["end_ms"] <= s["end_ms"] for s in known):
+                raise ValueError("learning segment outside verified teaching candidate")
+    fields = {k: v for k, v in old.items() if k not in {"record_type", "schema_version", "course_id", "scope_id"}}
+    fields.update(purpose="learning", coverage=coverage, basis=f"{checked_on} · {basis}",
+                  manifest_hash=digest(materials), development_overlap=True)
+    scope = record("Scope", old["course_id"], **fields,
+                   scope_id=stable_id("scope", old["course_id"], [REVIEWED_LEARNING, fields]))
+    result = [*materials, scope]
+    validate_bundle(result)
+    return result

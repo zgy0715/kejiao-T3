@@ -15,7 +15,7 @@ from ..llm.plan import digest
 from ..llm.storage import save
 from ..preparation.inventory import digest as file_hash
 from . import Lexicon, build, extraction_plan
-from .extraction import STRUCTURED_VERSIONS
+from .extraction import HINT_VERSIONS, STRUCTURED_VERSIONS
 from .demo import example, synthetic
 from .course_mapping import verify_mapping
 from .revalidation import revalidate
@@ -35,11 +35,12 @@ def register(commands):
             inputs.add_argument("--inputs", type=Path, help="Local trial bundle and original offset mappings")
             if action != "revalidate":
                 p.add_argument("--structured-report", type=Path, help="Verified audit-structure JSON for graph-6")
+                p.add_argument("--name-hints", type=Path, help="Local JSON list of prior course term spellings")
             p.add_argument("--root", type=Path, default=ROOT.parent)
             p.add_argument("--plan", type=Path)
             p.add_argument("--config", type=Path, required=action != "estimate")
         if action in {"run", "replay"}:
-            p.add_argument("--relation-prompt", choices=("original", "direction-2", "direction-3", "direction-4"), default="original")
+            p.add_argument("--relation-prompt", choices=("original", "direction-2", "direction-3", "direction-4", "direction-5", "direction-6"), default="original")
             p.add_argument("--lexicon", type=Path, help="Frozen vectors and rules. Omit to stop after extraction")
         if action == "estimate":
             p.add_argument("--workload", type=Path)
@@ -87,13 +88,16 @@ def verify_graph(graph):
         chunks = sorted((r for r in checked if r.record_type == "Chunk"), key=lambda c: c.chunk_id)
         fields = {k: v for k, v in scope.items()
                   if k not in {"record_type", "schema_version", "course_id", "scope_id"}}
-        if (scope["scope_id"] != stable_id("scope", scope["course_id"], ["frozen-1", fields])
-                or plan.get("protocol") != "frozen-1" or plan.get("purpose") != graph["purpose"]
+        protocol = plan.get("protocol")
+        allowed = {"complete", "partial"} if protocol == "frozen-learning-2" and scope["purpose"] == "learning" else {"complete"}
+        if (protocol not in {"frozen-1", "frozen-learning-2"} or protocol == "frozen-learning-2" and scope["purpose"] != "learning"
+                or scope["scope_id"] != stable_id("scope", scope["course_id"], [protocol, fields])
+                or plan.get("purpose") != graph["purpose"]
                 or plan.get("manifest_hash") != scope["manifest_hash"]
                 or plan.get("source_inputs", {}).get(source) != digest([c.model_dump() for c in chunks])
                 or any(plan.get(k) != snap[k] for k in ("scope_id", "dataset_version", "config_hash",
                                                        "model", "prompt_hash"))
-                or scope["coverage"].get(source) != "complete"):
+                or scope["coverage"].get(source) not in allowed):
             raise ValueError("snapshot does not match frozen plan")
     if (graph["purpose"] != scope["purpose"] or snap["record_type"] != "Snapshot"
             or snap["stage"] != "final" or snap["status"] != "complete"
@@ -166,6 +170,14 @@ def dispatch(args, data):
                 if cfg.prompt_version not in STRUCTURED_VERSIONS:
                     raise ValueError("--structured-report requires graph-6")
                 structured = prepare_structured_input(bundle, offsets, read(args.structured_report), args.root)
+            if getattr(args, "name_hints", None):
+                from .structured import add_literal_hints
+                names = read(args.name_hints)
+                if structured is None or cfg.prompt_version not in HINT_VERSIONS:
+                    raise ValueError("--name-hints requires a structured literal-hint version")
+                if not isinstance(names, list) or not all(isinstance(name, str) and name.strip() for name in names):
+                    raise ValueError("--name-hints must contain a list of course term strings")
+                structured = add_literal_hints(bundle, structured, names)
             if args.action == "estimate":
                 plan = extraction_plan(bundle, cfg, offsets, structured=structured)
                 result = estimate(plan, read(args.workload) if args.workload else None)

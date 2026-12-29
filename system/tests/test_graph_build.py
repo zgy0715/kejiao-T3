@@ -724,3 +724,42 @@ def test_condition_groups_filter_rejected_quotes_and_explanations_need_two_verif
     assert relation["conditions"] == ["一"] and len(relation["evidence_ids"]) == 1
     assert len({r["request_id"] for r in of(graph, "Request") if r["stage"] == "relation"}) == 9
     assert "insufficient_explanation_runs" in {r["reason"] for r in graph["audit"]["excluded"]}
+
+
+def test_verified_subgroups_keep_supported_aliases_without_crossing_conflicting_pairs():
+    from kg_pipeline.graph.names import freeze, normalize
+
+    mentions = [(str(i), name, str(i)) for i, name in enumerate(["二分查找", "binary search", "折半查找", "二分法", "二分法检索"])]
+    pairs = {str(i): tuple(sorted(map(normalize, names))) for i, names in enumerate([
+        ("二分查找", "binary search"), ("二分查找", "折半查找"), ("binary search", "折半查找"),
+        ("二分法", "折半查找"), ("二分法", "二分法检索"), ("二分法检索", "折半查找")])}
+    verdicts = {k: "different" if k == "4" else "same" for k in pairs}
+    old, _ = freeze("ds", mentions, pairs, verdicts, ["二分查找"])
+    assert old["binarysearch"] != old["二分查找"]
+    ids, conflicts = freeze("ds", mentions, pairs, verdicts, ["二分查找"], policy="verified-subgroups-2")
+    assert ids["binarysearch"] == ids["折半查找"] == ids["二分查找"]
+    assert ids["二分法"] != ids["二分法检索"]
+    assert ids["二分法"] != ids["二分查找"]
+    assert conflicts
+
+
+def test_composite_terms_add_candidates_without_merging_before_judgment():
+    from kg_pipeline.graph.names import candidates, freeze, Lexicon
+
+    terms = ["alpha", "甲法", "alpha（甲法）"]
+    mentions = [(str(i), term, str(i)) for i, term in enumerate(terms)]
+    lexicon = Lexicon(model="local", revision="1", tokenizer="whole",
+                      vectors={"alpha": [1., 0., 0.], "甲法": [0., 1., 0.], "alpha(甲法)": [0., 0., 1.]},
+                      character_threshold=1.0, cosine_threshold=1.0)
+    pairs, _ = candidates(mentions, lexicon, composite_names=True)
+    assert len(pairs) == 2
+    ids, _ = freeze("ds", mentions, pairs, dict.fromkeys(pairs, "uncertain"), policy="verified-subgroups-2")
+    assert len(set(ids.values())) == 3
+
+
+def test_role_explicit_judgment_keeps_order_and_requires_three_votes():
+    from kg_pipeline.graph.judgments import relation_roles
+
+    target = dict(head=["父类"], tail=["子类"], type="contains", condition="")
+    assert relation_roles(target) == [dict(role="上位类别或整体", names=["父类"]),
+                                      dict(role="下位类别或实际组成", names=["子类"])]
