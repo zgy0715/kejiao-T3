@@ -80,13 +80,13 @@ def judgments(base, source, stage, objects, version, *, relation_prompt="origina
 
 
 def judgment_plan(cfg, context, source, stage, objects, version, *, relation_prompt="original"):
-    if relation_prompt not in {"original", "direction-2", "direction-3", "direction-4", "direction-5", "direction-6"}:
+    if relation_prompt not in {"original", "direction-2", "direction-3", "direction-4", "direction-5", "direction-6", "direction-7"}:
         raise ValueError("unknown relation prompt")
     prompt = GUARD + "\n" + TASKS[stage]
     short = cfg.prompt_version in NUMBERED_VERSIONS or stage == "fact"
     if short:
         prompt += "原句编号限本次 evidence 中的键（如 E1）。依据不足时用空数组。"
-        if stage == "relation" and relation_prompt not in {"direction-3", "direction-4", "direction-5", "direction-6"}:
+        if stage == "relation" and relation_prompt not in {"direction-3", "direction-4", "direction-5", "direction-6", "direction-7"}:
             prompt += "同义或翻译不是包含；操作对象、输入、输出、结果或属性不是使用场景。不要基于常识补全。"
     if stage == "relation" and relation_prompt == "direction-2":
         prompt += (
@@ -120,7 +120,7 @@ def judgment_plan(cfg, context, source, stage, objects, version, *, relation_pro
                    "原文只列出数据结构作为前提而没有使用过程时才判 insufficient。"
                    "‘甲算法基于乙结构’或‘甲算法用乙方法’支持乙 applied_in 甲。"
                    "只接受原句直接支持的真实类型和方向，不推知教学先修或跨源知识。")
-    if stage == "relation" and relation_prompt == "direction-6":
+    if stage == "relation" and relation_prompt in {"direction-6", "direction-7"}:
         prompt = GUARD + "\n" + (
             "核对给出的有向知识关系。candidate_roles 按起点、终点顺序固定写明两端的实际角色和名称。"
             "它只是待判断的候选，不是证据。逐一核对 evidence 原句中两端的语义角色；不要根据名称出现顺序推断方向。"
@@ -135,6 +135,12 @@ def judgment_plan(cfg, context, source, stage, objects, version, *, relation_pro
             "最终核对 reason 与 verdict 一致：若 reason 说明两个角色与候选一致，不得输出 contradict；"
             "若 reason 说明候选角色颠倒，不得输出 support。原句编号限本次 evidence 的键。"
         )
+        if relation_prompt == "direction-7":
+            prompt += ("若原文以某数据结构为明确对象，描述其内部结点的编号规则，并明确某种子结点在给定边界下存在、"
+                       "属于结构内部且给出其位置，则这是带限定条件的真实组成关系。"
+                       "仍须逐字检查原文的存在条件，不把只描述数值、孤立公式或外部对象的句子当作组成。"
+                       "对分类定义，定义子类的固有性质不必另列为上位类包含该子类的额外适用条件。"
+                       "若原文另有真实额外限制而候选遗漏，仍不能支持。")
     if cfg.prompt_version in COURSE_MAPPING_VERSIONS and stage == "explanation":
         prompt += (
             "可由连续的标题、正文和例子共同独立解释可复用概念。"
@@ -176,7 +182,7 @@ def judgment_plan(cfg, context, source, stage, objects, version, *, relation_pro
         if short:
             data, aliases = short_input(data, refs)
             validate = partial(short_vote, stage, aliases)
-        if stage == "relation" and relation_prompt == "direction-6":
+        if stage == "relation" and relation_prompt in {"direction-6", "direction-7"}:
             data = dict(data, candidate_roles=relation_roles(data["target"]))
         body = dict(model=cfg.model, temperature=cfg.temperature, max_tokens=cfg.max_tokens,
                     response_format={"type": "json_object"}, messages=[

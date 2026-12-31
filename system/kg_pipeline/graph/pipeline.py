@@ -6,7 +6,7 @@ from ..llm.plan import digest
 from ..llm.storage import folder as job_folder, load, save
 from .course_mapping import build_mapping
 from .extraction import COURSE_MAPPING_VERSIONS, STRUCTURED_VERSIONS, extraction_plan, identity_offsets
-from .judgments import decide, judgments
+from .judgments import decide, judgment_plan, judgments
 from .names import normalize
 from .snapshot import finalize
 from .source import Source
@@ -17,10 +17,13 @@ class Paused(Exception):
 
 
 def build(bundle, config, lexicon, data, send=None, *, offsets=None, limit=None,
-          request_id=None, progress=None, relation_prompt="original", structured=None):
+          request_id=None, progress=None, relation_prompt="original", structured=None, workers=1,
+          relation_revisions=None):
     """Return complete source graphs or a resumable job report. send=None only reads checkpoints."""
     if relation_prompt not in {"original", "direction-2", "direction-3", "direction-4", "direction-5", "direction-6"}:
         raise ValueError("unknown relation prompt")
+    if relation_revisions and (config.prompt_version not in STRUCTURED_VERSIONS or set(relation_revisions) - {"ppt", "sub"}):
+        raise ValueError("formal relation revision requires structured source inputs")
     root = data / "runs"
     if offsets is None:
         offsets = {c["chunk_id"]: identity_offsets(c) for c in bundle if c["record_type"] == "Chunk"}
@@ -44,7 +47,7 @@ def build(bundle, config, lexicon, data, send=None, *, offsets=None, limit=None,
                     before = status(root, plan.job_id)["accepted"]
                 except FileNotFoundError:
                     pass
-            summary = execute(plan, root, send, limit=limit, request_id=request_id, progress=progress)
+            summary = execute(plan, root, send, limit=limit, request_id=request_id, progress=progress, workers=workers)
             if limit is not None:
                 limit -= summary["accepted"] - before
             if request_id:
@@ -78,6 +81,48 @@ def build(bundle, config, lexicon, data, send=None, *, offsets=None, limit=None,
         src.audit["judgments"][stage] = dict(job_id=plan.job_id, inputs=objects,
                                               prompt_hash=plan.metadata["prompt_hash"])
         return decisions
+
+    def revise(src, specs, version):
+        from .relation_revision import prepare, qualify, review_object, rounds
+
+        candidates, normalizations = prepare(src.course, src.source, src.relations, specs, src.names,
+                                             src.evidence, src.structured_entries)
+        revision_version = digest([version, "relation-revision-1", specs])
+        receipt = dict(version="relation-revision-1", specs=specs, normalization_inputs=normalizations,
+                       normalization_job=None, relation_job=None)
+        normalized = {}
+        if normalizations:
+            plan = judgment_plan(base.config, base.metadata, src.source, "fact", normalizations, revision_version)
+            credentials, _ = run(plan)
+            decisions = decide(plan, root)
+            validate_bundle(credentials + decisions)
+            src.records.extend(credentials + decisions)
+            normalized = {d["target_id"]: d for d in decisions}
+            receipt["normalization_job"] = plan.job_id
+        groups = qualify(candidates, normalizations, normalized)
+        objects = {}
+        for target, (key, condition, rows) in groups.items():
+            if target in src.groups:
+                raise ValueError("formal relation revision collides with an original target")
+            src.groups[target] = key, condition, rows
+            src.audit["condition_stability"][target] = dict(key=list(key), condition=condition,
+                                                            runs=rounds(rows), state="stable")
+            h, kind, t = key
+            objects[target] = review_object(dict(head=src.names[h], type=kind, tail=src.names[t], condition=condition),
+                                            rows, src.evidence, src.structured_entries)
+        result = []
+        if objects:
+            plan = judgment_plan(base.config, base.metadata, src.source, "relation", objects,
+                                 revision_version, relation_prompt="direction-7")
+            credentials, _ = run(plan)
+            result = decide(plan, root)
+            validate_bundle(credentials + result)
+            src.records.extend(credentials + result)
+            original = src.audit["judgments"].setdefault("relation", dict(job_id=None, inputs={}, prompt_hash=None))
+            original["inputs"].update(objects)
+            receipt["relation_job"] = plan.job_id
+        src.audit["relation_revisions"] = receipt
+        return result
 
     try:
         credentials, responses = run(base)
@@ -118,6 +163,8 @@ def build(bundle, config, lexicon, data, send=None, *, offsets=None, limit=None,
                 src.audit["relation_prompt"] = relation_prompt
             for stage, objects in src.group(version).items():
                 decisions.extend(review(src, stage, objects, version))
+            if relation_revisions and relation_revisions.get(src.source):
+                decisions.extend(revise(src, relation_revisions[src.source], version))
             src.audit["accounting"] = {r["attempt_id"]: charges[r["attempt_id"]] for r in src.records
                                        if r["record_type"] == "Attempt"}
             graphs[src.source] = finalize(src, decisions, base)

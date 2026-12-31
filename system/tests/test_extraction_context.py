@@ -227,6 +227,45 @@ def test_indexed_relationship_uses_explicit_pair_and_original_condition(tmp_path
     assert verify_graph(graph)["policy_version"] == "source-2"
 
 
+def test_relation_revision_keeps_original_rounds_and_independent_judgments(tmp_path):
+    from kg_pipeline.graph.structured import add_literal_hints
+
+    root, bundle, offsets, report = make_materials(tmp_path, "甲树包含乙树。\n若乙树非空，则处理乙树。")
+    frozen = add_literal_hints(bundle, prepare_structured_input(bundle, offsets, report, root), ["甲树", "乙树"])
+    cfg = CONFIG.model_copy(update={"prompt_version": "graph-6.10"})
+    task = next(t for t in extraction_plan(bundle, cfg, offsets, structured=frozen).tasks
+                if t.source == "ppt" and t.lane == "relations")
+    data = json.loads(task.body["messages"][1]["content"])
+    ref, = data["literal_pairs"]
+    direction = "LR" if data["literal_pairs"][ref]["left"] == "甲树" else "RL"
+    condition = next(k for k, v in data["condition_hints"].items() if v["text"] == "若乙树非空")
+    raw = dict(items=[], relations=[], pair_relations=[[ref,"contains",direction,"T1:T2",condition,"positive",[]]], no_relation=[])
+    sent = []
+    def send(body, timeout):
+        content = json.loads(body["messages"][1]["content"])
+        prompt = body["messages"][0]["content"]
+        sent.append(prompt)
+        if "pair_relations" in prompt:
+            return _reply(raw if ref in content["literal_pairs"] else dict(items=[], relations=[], pair_relations=[], no_relation=[]))
+        if "units" in content:
+            return _reply(dict(items=[], relations=[], object_reviews=[]))
+        verdict = "support" if "给定边界下存在" in prompt else "insufficient"
+        return _reply(dict(verdict=verdict, reason="合成来源", evidence_ids=list(content["evidence"]) if verdict=="support" else []))
+    lexicon = Lexicon(model="fixture", revision="1", tokenizer="whole", vectors={"甲树": [1.,0.], "乙树": [0.,1.]})
+    args = dict(bundle=bundle, config=cfg, lexicon=lexicon, data=tmp_path/"revision", send=send,
+                offsets=offsets, structured=frozen, relation_prompt="direction-6")
+    original = build(**args)["graphs"]["ppt"]
+    assert original["counts"]["E"] == 0
+    group, = [r for r in original["audit"]["condition_stability"].values() if r["state"]=="insufficient"]
+    spec = dict(key=group["key"], chunks=[task.chunk_id], condition=group["condition"])
+    sent.clear()
+    revised = build(**args, relation_revisions={"ppt": [spec]})["graphs"]["ppt"]
+    assert len(sent) == 3 and revised["counts"]["E"] == 1
+    assert verify_graph(revised)["run_ids"] == verify_graph(original)["run_ids"]
+    assert revised["audit"]["relation_revisions"]["specs"] == [spec]
+    assert original["counts"]["E"] == 0
+
+
 def test_graph_cli_binds_course_term_hints_to_same_frozen_source(tmp_path, monkeypatch, capsys):
     from kg_pipeline.__main__ import main
     from kg_pipeline.graph.structured import add_literal_hints

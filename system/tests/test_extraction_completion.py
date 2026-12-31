@@ -10,11 +10,35 @@ from kg_pipeline.graph import Lexicon, build, extraction_plan
 from kg_pipeline.graph.cli import verify_graph
 from kg_pipeline.graph.snapshot import content_digest
 from kg_pipeline.graph.structured import prepare_structured_input
+from kg_pipeline.llm.engine import ProviderError
 from test_graph6 import CONFIG, make_materials, _reply
 from test_independent_evidence import response
 
 
 COMPLETION = CONFIG.model_copy(update={"prompt_version": "graph-6.3"})
+
+
+def test_compact_teaching_singleton_anchor_recovery_preserves_literal_validation(tmp_path):
+    root, bundle, offsets, report = make_materials(tmp_path, "层级法是逐步比较记录表元素的方法。\n另一个对象。")
+    frozen = prepare_structured_input(bundle, offsets, report, root)
+    config = CONFIG.model_copy(update={"prompt_version": "graph-6.10"})
+    task = next(t for t in extraction_plan(bundle, config, offsets, structured=frozen).tasks
+                if t.source == "ppt" and t.lane == "teaching")
+    payload = response(["T1"])
+    payload["relations"] = []
+    payload["items"] = [payload["items"][0]]
+    canonical = task.validate(payload)
+    payload["items"][0]["name_evidence"] = "T1"
+    original = deepcopy(payload)
+    assert task.validate(payload).model_dump() == canonical.model_dump()
+    assert payload == original
+    for invalid in ("T999", "T2", "T1:T2", "O1"):
+        payload["items"][0]["name_evidence"] = invalid
+        with pytest.raises(ProviderError, match="no_grounded_items"):
+            task.validate(payload)
+    payload["items"][0]["name_evidence"] = "T1"
+    payload["items"].append(response(["T1"])["items"][1])
+    assert [item.name for item in task.validate(payload).items] == ["记录表"]
 
 
 def test_each_chunk_has_two_independent_three_round_requests(tmp_path):

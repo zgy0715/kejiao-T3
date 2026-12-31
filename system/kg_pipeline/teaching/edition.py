@@ -154,9 +154,9 @@ def generation_plan(bundle, selected, cfg):
     return Plan(cfg,cfg.account+"."+digest(metadata)[:32],metadata,tuple(tasks))
 
 
-def _completed(plan, root, send, progress=None):
+def _completed(plan, root, send, progress=None, workers=1):
     if send is not None:
-        summary = execute(plan, root, send, progress=progress)
+        summary = execute(plan, root, send, progress=progress, workers=workers)
         if summary["status"] != "complete":
             raise ValueError(f"teaching job incomplete: {plan.job_id}")
     state = load(folder(root,plan.job_id)/"state.json")
@@ -174,9 +174,8 @@ def _completed(plan, root, send, progress=None):
     return replies
 
 
-def build_edition(data, bundle, selected_ids, config, send=None, *, progress=None):
+def build_edition(data, bundle, selected_ids, config, send=None, *, progress=None, workers=1):
     """Complete paid or offline replay, without moving a publication pointer."""
-    cfg = config.model_copy(update={"prompt_version":VERSION,"prompt":GENERATE})
     if send is not None:
         from ..portal.http import metadata
         targets = eligible_targets(bundle,metadata(bundle,data)["trial_notes"])
@@ -186,9 +185,16 @@ def build_edition(data, bundle, selected_ids, config, send=None, *, progress=Non
     if not ids or not set(ids) <= targets.keys():
         raise ValueError("select eligible teaching targets")
     selected = {key: targets[key] for key in ids}
+    return _build_selected_edition(data, bundle, selected, config, send, progress=progress, workers=workers)
+
+
+def _build_selected_edition(data, bundle, selected, config, send=None, *, progress=None, workers=1):
+    """Generate facts for targets whose eligibility has already been independently established."""
+    cfg = config.model_copy(update={"prompt_version":VERSION,"prompt":GENERATE})
+    ids = sorted(selected)
     root = data / "runs"
     plan = generation_plan(bundle,selected,cfg)
-    raw = _completed(plan,root,send,progress)
+    raw = _completed(plan,root,send,progress,workers)
     candidates, objects = {}, defaultdict(dict)
     course = bundle["release"]["course_id"]
     for task in plan.tasks:
@@ -205,7 +211,7 @@ def build_edition(data, bundle, selected_ids, config, send=None, *, progress=Non
     context = _context(bundle,cfg) | {"generation_job":plan.job_id}
     for source, claims in sorted(objects.items()):
         judge = judgment_plan(cfg,context,source,"fact",claims,POLICY)
-        _completed(judge,root,send,progress)
+        _completed(judge,root,send,progress,workers)
         result = decide(judge,root)
         validate_bundle(records(root,judge.job_id) + result)
         jobs.append(judge.job_id)

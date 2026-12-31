@@ -116,15 +116,23 @@ def _mapping(bundle):
     return bundle["report"]["snapshot"]["mapping_version"]
 
 
-def _bridge(data, course, spec, active, view):
+def _bridge(data, course, spec, active, view, groups):
     bundle = read(data / "releases", spec.release_id)
     release = bundle["release"]
     if release["course_id"] != course or spec.head_chapter == spec.tail_chapter:
         raise ValueError("cross-chapter course mismatch")
     edge = next((e for e in bundle["report"]["edges"] if e["id"] == spec.relation_id), None)
-    if not edge or edge["conflicts"] or edge["id"] in metadata(bundle, data)["trial_notes"]:
+    if not edge or edge["id"] in metadata(bundle, data)["trial_notes"]:
         raise ValueError("cross-chapter relationship requires review")
     proofs = relation_proofs(bundle, edge, "merged")
+    direction = None
+    if edge["conflicts"]:
+        from .course_bridge_review import reviewed_direction
+
+        direction = reviewed_direction(data, bundle, edge["id"])
+        if direction is None:
+            raise ValueError("cross-chapter relationship requires review")
+        proofs = [p for p in proofs if (p["source"], p.get("condition", ""), p["evidence_id"]) in direction[0]]
     highlights = spec.support_highlights | {spec.evidence_id: spec.highlight}
     if any(not any(p["evidence_id"] == eid and text in p["quote"] for p in proofs)
            for eid, text in highlights.items()):
@@ -133,14 +141,28 @@ def _bridge(data, course, spec, active, view):
     by_id = {n["id"]: n for n in nodes}
     h, kind, t = edge["key"]
     ends = [(by_id[h], spec.head_chapter), (by_id[t], spec.tail_chapter)]
-    if not all(_in_chapter(node, chapter) for node, chapter in ends):
+    def match(node, chapter, source, primary=False):
+        destination = active.get(chapter)
+        if not destination:
+            return None
+        identity = groups.get((release["release_id"], node["id"]))
+        for other in graph_data(destination, source)[0]:
+            if (not _in_chapter(other, chapter) or
+                    primary and (not other["explained"] or other["chapter"] != chapter)):
+                continue
+            if (identity and identity == groups.get((destination["release"]["release_id"], other["id"])) or
+                    node["id"] == other["id"] and _mapping(destination) == _mapping(bundle)):
+                return other
+        return None
+
+    if not all(_in_chapter(node, chapter) or match(node, chapter, "merged", primary=True) for node, chapter in ends):
+        if release["purpose"] == "learning":
+            # A previously verified binding can become stale after a chapter is republished.
+            return None
         raise ValueError("cross-chapter endpoint lacks chapter evidence")
     confirmed = release["purpose"] == "learning" and any(
         b["release"]["release_id"] == spec.release_id for b in active.values())
-    confirmed = confirmed and all(chapter in active and _mapping(active[chapter]) == _mapping(bundle)
-                                  and any(n["id"] == node["id"] and n["explained"] and n["chapter"] == chapter
-                                          for n in graph_data(active[chapter], "merged")[0])
-                                  for node, chapter in ends)
+    confirmed = confirmed and all(match(node, chapter, "merged", primary=True) for node, chapter in ends)
     filtered = [p for p in proofs if view in ("merged", p["source"])]
     if not filtered:
         return None
@@ -150,13 +172,31 @@ def _bridge(data, course, spec, active, view):
         destination = active.get(chapter)
         # A diagnostic connection may point visually to an existing formal node with the same ID;
         # the bridge remains explicitly diagnostic until the mapping versions agree.
-        match = next((n for n in graph_data(destination, view)[0] if n["id"] == node["id"] and
-                      _in_chapter(n, chapter) and set(n["names"]) & set(node["names"])), None) if destination else None
-        endpoints.append(_node(destination, match, chapter, "learning") if match else
+        matched = match(node, chapter, view, primary=confirmed)
+        if not matched and destination and release["purpose"] == "trial":
+            matched = next((n for n in graph_data(destination, view)[0] if n["id"] == node["id"] and
+                            _in_chapter(n, chapter) and set(n["names"]) & set(node["names"])), None)
+        endpoints.append(_node(destination, matched, chapter, "learning") if matched else
                          _node(bundle, node, chapter, "diagnostic"))
+    facts = []
+    if confirmed:
+        from ..teaching.edition import read_edition
+        from .lecture import local_teaching_notes
+
+        edition = read_edition(data, spec.release_id)
+        withheld = local_teaching_notes(data, edition)
+        candidates = direction[1] if direction else edition["facts"] if edition else []
+        for fact in candidates:
+            if (fact["owner_id"] != edge["id"] or fact["fact_id"] in withheld or
+                    fact["section"] == "label" or view not in ("merged", fact["source"])):
+                continue
+            if all(any(p["evidence_id"] == cite["evidence_id"] and p["source"] == fact["source"] and
+                       p.get("condition", "") == fact["condition"] and cite["highlight"] in p["quote"]
+                       for p in filtered) for cite in fact["citations"]):
+                facts.append({k: fact[k] for k in ("fact_id", "text", "source", "condition", "citations")})
     return dict(id=digest(spec.model_dump())[:24], relation_id=edge["id"], release_id=spec.release_id,
                 status=status, type=kind, label=spec.label, head=endpoints[0], tail=endpoints[1],
-                proofs=[_proof(pr, highlights) for pr in filtered])
+                proofs=[_proof(pr, highlights) for pr in filtered], facts=facts)
 
 
 def course_map(data, course, view):
@@ -169,7 +209,10 @@ def course_map(data, course, view):
 
 
 def _overview(data, course, view, config):
+    from .course_identity import identities
+
     active = learning_chapters(data / "releases")
+    groups = identities(data, course)
     preview = read(data / "releases", config.diagnostic_release) if config.diagnostic_release else None
     if preview and (preview["release"]["course_id"] != course or preview["release"]["purpose"] != "trial"):
         raise ValueError("invalid diagnostic release")
@@ -178,7 +221,7 @@ def _overview(data, course, view, config):
     for spec in config.bridges:
         if {spec.head_chapter, spec.tail_chapter} - chapter_ids:
             raise ValueError("cross-chapter endpoint outside directory")
-        item = _bridge(data, course, spec, active, view)
+        item = _bridge(data, course, spec, active, view, groups)
         if item:
             bridges.append(item)
     chapters, directory = [], []
@@ -209,7 +252,17 @@ def _overview(data, course, view, config):
         chapters.append(dict(chapter.model_dump(exclude={"topics"}), status=status, topics=topics, links=links,
                              publication=meta, node_count=len(nodes), relation_count=len(edges),
                              pending_relations=len(meta["trial_notes"]) if formal else 0))
-    version = digest([config.model_dump(), [ch["publication"]["release_id"] for ch in chapters if ch["publication"]]])
+    names = {}
+    for node in directory:
+        key = groups.get((node["release_id"], node["id"]))
+        if key:
+            node["course_identity"] = key
+            names.setdefault(key, set()).update(node["names"])
+    for node in directory:
+        if "course_identity" in node:
+            node["names"] = sorted(names[node["course_identity"]])
+    version = digest([config.model_dump(), [ch["publication"]["release_id"] for ch in chapters if ch["publication"]],
+                      sorted((list(key), value) for key, value in groups.items())])
     return dict(course=course, name=config.name, view=view, version=version, chapters=chapters, directory=directory, bridges=bridges,
                 published_chapters=sum(ch["status"] == "learning" for ch in chapters),
                 confirmed_bridges=sum(b["status"] == "confirmed" for b in bridges))

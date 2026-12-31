@@ -154,6 +154,47 @@ def test_chapter_learning_releases(scope, tmp_path, capsys):
     assert two["publication"]["release_id"] == second["release_id"]
     assert pending["status"] == "pending" and pending["node_count"] == 0 and pending["topics"] == []
 
+    # Two separately released concepts need three evidence-bound identity votes.
+    from kg_pipeline.portal.course_identity import identity_plan, identity_ref, register_identities, identities
+    from kg_pipeline.portal.release import read
+    from kg_pipeline.portal.http import graph_data
+    from kg_pipeline.llm import Config, execute
+    from kg_pipeline.graph.demo import synthetic
+    bundles = [read(root, r["release_id"]) for r in (revised, second)]
+    refs = [identity_ref(b, graph_data(b, "merged")[0][0]["id"]) for b in bundles]
+    cfg = Config(account="identity-fixture", experiment="cross-chapter", provider="synthetic", model="fixture",
+                 prompt_version="graph-6.10", input_token_cap=20000, input_cny_per_million="1",
+                 output_cny_per_million="1", budget_cny="3")
+    plan = identity_plan(data, "ds", [refs], cfg)
+    assert len(plan.tasks) == 3
+    execute(plan, data / "runs", synthetic, limit=2)
+    with pytest.raises(ValueError):
+        register_identities(data, "ds", [refs], cfg)
+    execute(plan, data / "runs", synthetic)
+    register_identities(data, "ds", [refs], cfg)
+    resolved = identities(data, "ds")
+    assert resolved[(refs[0]["release_id"], refs[0]["concept_id"])] == resolved[(refs[1]["release_id"], refs[1]["concept_id"])]
+    overview = client.get("/api/course-map/ds").json
+    linked = [n for n in overview["directory"] if n.get("course_identity") in resolved.values()]
+    assert {n["chapter"] for n in linked} == {"chapter:ds:one", "chapter:ds:two"}
+    assert all(set(n["names"]) == {"甲", "乙"} for n in linked)
+    contradictory = cfg.model_copy(update={"group":2})
+    second_plan = identity_plan(data, "ds", [refs], contradictory)
+    calls = []
+
+    def one_disagreement(body, timeout):
+        response = synthetic(body, timeout)
+        calls.append(True)
+        if len(calls) == 2:
+            value = json.loads(response["choices"][0]["message"]["content"])
+            value["verdict"] = "different"
+            response["choices"][0]["message"]["content"] = json.dumps(value)
+        return response
+
+    execute(second_plan, data / "runs", one_disagreement)
+    assert register_identities(data, "ds", [refs], contradictory) == {}
+    assert identities(data, "ds") == {}
+
 
 def test_scope_cli_requires_explicit_review_and_binding(scope, tmp_path, capsys):
     selection = tmp_path / "scope.json"
@@ -177,6 +218,84 @@ def test_scope_cli_requires_explicit_review_and_binding(scope, tmp_path, capsys)
     bundle, maps = freeze(tmp_path, scope)
     with pytest.raises(ValueError):
         extraction_plan(bundle[:-1], Config(experiment="midterm"), maps)
+
+
+def test_confirmed_bridge_requires_current_cross_release_identity(scope, tmp_path, capsys):
+    from app import create_app
+    from kg_pipeline.config import Settings
+    from kg_pipeline.portal.course_identity import identity_plan, identity_ref, register_identities
+    from kg_pipeline.portal.http import graph_data
+    from kg_pipeline.portal.release import read
+    from kg_pipeline.portal.query import relation_proofs
+    from kg_pipeline.llm import execute
+
+    data = tmp_path / "data"
+    manifest = data / "manifests/prepare.local.json"
+    config = json.loads(manifest.read_text("utf8"))
+    plan = config["courses"]["ds"]
+    deck = Presentation()
+    for value in ("甲用于乙。", "甲", "丙"):
+        deck.slides.add_slide(deck.slide_layouts[6]).shapes.add_textbox(0, 0, 1000, 1000).text = value
+    deck.save(tmp_path / "ppt/part.pptx")
+    second = Presentation()
+    second.slides.add_slide(second.slide_layouts[6]).shapes.add_textbox(0, 0, 1000, 1000).text = "乙"
+    second.save(tmp_path / "ppt/other.pptx")
+    plan["decks"]["other.pptx"] = "two"
+    (tmp_path / "sub/3.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\n乙", "utf8")
+    plan["lectures"]["3.srt"] = [dict(first=1, chapter="two", pages=[["other.pptx", 1, 1]], basis="fixture", trial=False)]
+    manifest.write_text(json.dumps(config), "utf8")
+    assert main(["prepare", "--root", str(tmp_path)]) == 0
+    capsys.readouterr()
+
+    def sender(body, timeout):
+        text = body["messages"][1]["content"]
+        if text.startswith("{"):
+            obj = json.loads(text)
+            out = dict(verdict="same" if "pair" in obj["target"] else "support", evidence_ids=list(obj["evidence"]), reason="fixture")
+        elif text == "甲用于乙。":
+            out = dict(items=[dict(name="甲", role="explained", quote=text, details=[]), dict(name="乙", role="reference", quote=text, details=[])],
+                       relations=[dict(head=0, tail=1, type="applied_in", condition="", basis="用途", quote=text)])
+        else:
+            out = dict(items=[dict(name=text, role="explained", quote=text, details=[])], relations=[])
+        return dict(usage=dict(prompt_tokens=50, completion_tokens=10), choices=[dict(finish_reason="stop", message=dict(content=json.dumps(out)))])
+
+    def chapter_release(chapter, revision):
+        assert main(["audit-chapter", "--course", "ds", "--chapter", chapter, "--root", str(tmp_path)]) == 0
+        audit = json.loads(capsys.readouterr().out)
+        selection = dict(scope, chapter=chapter, purpose="learning", dataset_version=audit["dataset_version"],
+                         segments=[r["segments"][0]["segment_id"] for r in audit["lectures"]], basis=revision)
+        bundle, offsets = freeze(tmp_path, selection)
+        model = Config(experiment="bridge-fixture", account="bridge", provider="synthetic", model="fixture", budget_cny="3",
+                       input_token_cap=20000, input_cny_per_million="1", output_cny_per_million="1")
+        lexicon = Lexicon(model="fixture", revision="1", tokenizer="whole", vectors={n: [float(i == j) for i in range(3)] for j,n in enumerate("甲乙丙")})
+        graphs = list(build(bundle, model, lexicon, data, sender, offsets=offsets)["graphs"].values())
+        r = publish(data / "releases", export(data, graphs, analyze(*graphs)), None, None)
+        return read(data / "releases", r["release_id"])
+
+    origin = chapter_release("one", "initial")
+    target = chapter_release("two", "initial")
+    edge, = origin["report"]["edges"]
+    n, = graph_data(target, "merged")[0]
+    refs = [identity_ref(origin, edge["key"][2]), identity_ref(target, n["id"])]
+    proof, = relation_proofs(origin, edge, "merged")
+    index = data / "indexes/course-map.json"
+    index.parent.mkdir(exist_ok=True)
+    index.write_text(json.dumps(dict(version="course-map-1", courses=dict(ds=dict(name="课程", chapters=[
+        dict(id="chapter:ds:one", title="一", ppt_pages=3, subtitle_entries=2),
+        dict(id="chapter:ds:two", title="二", ppt_pages=1, subtitle_entries=1)], bridges=[dict(
+            release_id=origin["release"]["release_id"], relation_id=edge["id"], head_chapter="chapter:ds:one", tail_chapter="chapter:ds:two",
+            label="甲用于乙", evidence_id=proof["evidence_id"], highlight="甲用于乙")])))), "utf8")
+    client = create_app(Settings(data)).test_client()
+    assert client.get("/api/course-map/ds").json["confirmed_bridges"] == 0
+    model = Config(account="bridge", experiment="identity", provider="synthetic", model="fixture",
+                   prompt_version="graph-6.10", budget_cny="3", input_token_cap=20000, input_cny_per_million="1", output_cny_per_million="1")
+    execute(identity_plan(data, "ds", [refs], model), data / "runs", sender)
+    register_identities(data, "ds", [refs], model)
+    view = client.get("/api/course-map/ds").json
+    assert view["confirmed_bridges"] == 1
+    assert view["bridges"][0]["tail"]["release_id"] == target["release"]["release_id"]
+    chapter_release("two", "new publication")
+    assert client.get("/api/course-map/ds").json["confirmed_bridges"] == 0
 
 
 def test_reader_is_opt_in_scoped_and_integrity_checked(scope, tmp_path):

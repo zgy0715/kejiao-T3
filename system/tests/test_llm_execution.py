@@ -1,5 +1,6 @@
 import json
 from decimal import Decimal
+from threading import Barrier, Lock
 
 import pytest
 
@@ -84,3 +85,52 @@ def test_shared_budget_across_model_configs_and_lost_usage(tmp_path, trial_bundl
     other = plan_trial(trial_bundle, config.model_copy(update={"model": "second"}))
     assert execute(other, tmp_path, lambda *_: pytest.fail("over budget"))["attempts"] == 0
     assert all("private token" not in p.read_text("utf8") for p in tmp_path.rglob("*.json"))
+
+
+def test_parallel_calls_reserve_together_and_resume_the_same_manifest(tmp_path, trial_bundle, llm_config):
+    plan = plan_trial(trial_bundle, llm_config)
+    barrier, lock = Barrier(3), Lock()
+    calls = []
+
+    def send(body, timeout):
+        assert Decimal(status(tmp_path, plan.job_id)["reserved_cny"]) == Decimal("0.0072")
+        with lock:
+            calls.append(body)
+            number = len(calls)
+        barrier.wait(timeout=5)
+        return reply(number)
+
+    first = execute(plan, tmp_path, send, limit=3, workers=3)
+    assert first["accepted"] == first["attempts"] == 3
+    assert first["reserved_cny"] == "0"
+    done = execute(plan, tmp_path, send, workers=3)
+    assert done["accepted"] == done["attempts"] == done["first_pass"] == len(calls) == 6
+    assert len(replay(tmp_path, plan.job_id)) == 6
+    validate_bundle(records(tmp_path, plan.job_id))
+
+
+def test_parallel_budget_reserves_only_affordable_requests(tmp_path, trial_bundle, llm_config):
+    plan = plan_trial(trial_bundle, llm_config.model_copy(update={"budget_cny":"0.004"}))
+    calls = []
+
+    def send(*_):
+        calls.append(True)
+        raise TimeoutError()
+
+    result = execute(plan, tmp_path, send, workers=3)
+    assert result["reason"] == "budget_exhausted" and len(calls) == result["attempts"] == 1
+    assert result["uncertain_cny"] == "0.0024" and result["reserved_cny"] == "0"
+
+
+def test_parallel_transport_outage_drains_then_stops_with_reservations(tmp_path, trial_bundle, llm_config):
+    plan = plan_trial(trial_bundle, llm_config)
+    calls = []
+
+    def send(*_):
+        calls.append(True)
+        raise TimeoutError()
+
+    result = execute(plan, tmp_path, send, workers=3)
+    assert result["reason"] == "transport_unstable" and result["attempts"] == len(calls) == 3
+    assert result["accepted"] == 0 and Decimal(result["uncertain_cny"]) == Decimal("0.0072")
+    assert result["reserved_cny"] == "0"

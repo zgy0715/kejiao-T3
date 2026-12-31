@@ -181,8 +181,24 @@ def object_review(chunk, offsets, entry, raw, names):
 
 def check_teaching(chunk, offsets, entry, data, *, single_name_anchor=False):
     envelope = TeachingEnvelope.model_validate(data)
-    checked = check_independent(chunk, offsets, entry, dict(items=envelope.items, relations=[]),
-                                single_name_anchor=single_name_anchor)
+    try:
+        checked = check_independent(chunk, offsets, entry, dict(items=envelope.items, relations=[]),
+                                    single_name_anchor=single_name_anchor)
+    except ProviderError as exc:
+        if not single_name_anchor or exc.code != "no_grounded_items":
+            raise
+        # Preserve previously accepted replies. For an entirely rejected compact reply,
+        # a single literal text reference has the same meaning as its one-element list.
+        items = []
+        for raw in envelope.items:
+            anchor = raw.get("name_evidence") if isinstance(raw, dict) else None
+            if isinstance(anchor, str) and re.fullmatch(r"[TD][1-9][0-9]*", anchor):
+                raw = raw | {"name_evidence": [anchor]}
+            items.append(raw)
+        if items == envelope.items:
+            raise
+        checked = check_independent(chunk, offsets, entry, dict(items=items, relations=[]),
+                                    single_name_anchor=True)
     result = CompletionExtraction(**checked.model_dump())
     for i, raw in enumerate(envelope.relations):
         reject(result, "relation", i, raw, ProviderError("wrong_extraction_lane"))

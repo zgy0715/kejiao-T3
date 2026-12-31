@@ -67,7 +67,7 @@ def finalize(src, decisions, plan):
         refs = sorted({e for _, ids, _ in groups for e in ids})
         relation = src.record("Relation", relation_id=identity("relation", key),
             head_id=head, tail_id=tail, type=kind, source_kind=src.source,
-            conditions=[c for c, _, _ in groups if c], occurrence_chapters=chapters(refs),
+            conditions=list(dict.fromkeys(c for c, _, _ in groups if c)), occurrence_chapters=chapters(refs),
             evidence_ids=refs, decision_ids=[d for _, _, d in groups],
             present_in_runs=sorted(qualified_runs[key]) if src.prompt_version in STRUCTURED_VERSIONS else by_run(src.relations[key]))
         src.records.append(relation)

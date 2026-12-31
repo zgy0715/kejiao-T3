@@ -1,6 +1,8 @@
 """Serialize reservations, perform bounded calls and atomically adopt one response per key."""
 
 from datetime import datetime, timezone
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from collections import deque
 from decimal import Decimal
 import json
 import platform
@@ -89,11 +91,12 @@ def _content(reply, task):
         raise ProviderError("invalid_output") from None
 
 
-def _attempt(state, task, config, directory, send):
-    attempt = state["attempts"][-1]
+def _attempt(state, task, config, directory, send, *, position=None, started=None):
+    position = len(state["attempts"]) if position is None else position
+    attempt = state["attempts"][position-1]
     charge = state["accounting"][attempt["attempt_id"]]
     req = state["requests"][task.request_id]
-    started = time.monotonic()
+    started = time.monotonic() if started is None else started
     retryable = True
     try:
         response = send(task.body, config.timeout_seconds)
@@ -125,7 +128,7 @@ def _attempt(state, task, config, directory, send):
                     raw = None
                     finish_reason = None
                     tool_calls = None
-                name = f"rejected-{len(state['attempts'])}.json"
+                name = f"rejected-{position}.json"
                 rejection = dict(request_id=task.request_id, invalid_reason=exc.code,
                                  content=raw if isinstance(raw, str) else None,
                                  finish_reason=finish_reason, tool_calls=tool_calls)
@@ -137,7 +140,7 @@ def _attempt(state, task, config, directory, send):
     except ProviderError as exc:
         attempt["error"], retryable = exc.code, exc.retryable
     else:
-        name = f"a{len(state['attempts'])}.json"
+        name = f"a{position}.json"
         save(directory / name, payload)
         charge.update(response_hash=digest(payload), empty=payload.get("items") == [])
         attempt["response_ref"] = name
@@ -161,8 +164,94 @@ def _recover(state):
             state["accounting"][attempt["attempt_id"]]["state"] = "uncertain"
 
 
-def execute(plan, root, send, *, limit=None, request_id=None, progress=None):
-    """One active call per account. Resume skips accepted keys and exhausted failures."""
+def _reserve(state, task, reserve):
+    req = state["requests"][task.request_id]
+    run = state["runs"].get(task.run_id)
+    used = sum(a["request_id"] == task.request_id for a in state["attempts"])
+    started = now()
+    if run:
+        run.update(started_at=run["started_at"] or started, finished_at=None)
+    req["status"] = "running"
+    course = req["course_id"]
+    aid = stable_id("attempt", course, [task.request_id, used+1])
+    state["attempts"].append(dict(record_type="Attempt", schema_version="1.0",
+        course_id=course, request_id=task.request_id, attempt_id=aid,
+        provider_request_id=None, started_at=started, finished_at=None,
+        usage=dict(input_tokens=0, output_tokens=0), error=None, response_ref=None, cache_hit=False))
+    state["accounting"][aid] = dict(state="reserved", amount_cny=money(reserve))
+    return len(state["attempts"])
+
+
+def _parallel(plan, state, directory, send, commit, stop, *, limit, workers, progress):
+    """One writer reserves each wave before dispatch and adopts each independent reply."""
+    cfg = plan.config
+    recent_transport = deque(maxlen=6)
+    transient = {"transport_error", "timeout", "http_408", "http_429", "http_500", "http_502", "http_503", "http_504"}
+    pending = [t for t in plan.tasks if not state["requests"][t.request_id]["accepted_attempt_id"]]
+    if limit is not None:
+        pending = pending[:limit]
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for start in range(0, len(pending), workers):
+            wave = pending[start:start+workers]
+            while wave:
+                if stop.exists():
+                    return commit("cancelled")
+                if cfg.reserve is None:
+                    return commit("missing_price_or_cap")
+                if Decimal(cfg.budget_cny or "0") <= 0:
+                    return commit("budget_exhausted")
+                available = Decimal(state["summary"]["remaining_cny"])
+                dispatch, retry = [], []
+                for task in wave:
+                    used = sum(a["request_id"] == task.request_id for a in state["attempts"])
+                    if used >= cfg.retries+1:
+                        continue
+                    if available < cfg.reserve:
+                        retry.append(task)
+                        continue
+                    if digest(task.body) != task.input_hash:
+                        raise ValueError("request changed after planning")
+                    available -= cfg.reserve
+                    dispatch.append((task, _reserve(state, task, cfg.reserve), time.monotonic()))
+                if not dispatch:
+                    if retry:
+                        return commit("budget_exhausted")
+                    break
+                commit("running")
+                futures = {pool.submit(send, t.body, cfg.timeout_seconds):(t, pos, begun) for t, pos, begun in dispatch}
+                terminal = None
+                for future in as_completed(futures):
+                    task, pos, begun = futures[future]
+                    retryable = _attempt(state, task, cfg, directory, lambda *_: future.result(),
+                                         position=pos, started=begun)
+                    run = state["runs"].get(task.run_id)
+                    if run:
+                        run["finished_at"] = state["attempts"][pos-1]["finished_at"]
+                    error = state["attempts"][pos-1]["error"]
+                    recent_transport.append(error in transient)
+                    if error in ("missing_usage", "usage_exceeds_cap"):
+                        state["blocked"] = error
+                        terminal = error
+                    elif error and not retryable:
+                        terminal = error
+                    elif error:
+                        retry.append(task)
+                    result = commit("running")
+                    if progress:
+                        progress(result)
+                if terminal:
+                    return commit(terminal)
+                if sum(recent_transport) >= 3:
+                    return commit("transport_unstable")
+                wave = retry
+    return commit("limit" if limit is not None and len(pending) == limit else
+                  "failed_requests" if any(r["status"] == "failed" for r in state["requests"].values()) else "partial")
+
+
+def execute(plan, root, send, *, limit=None, request_id=None, progress=None, workers=1):
+    """One account writer; optionally reserve and dispatch batched independent calls."""
+    if type(workers) is not int or not 1 <= workers <= 8:
+        raise ValueError("workers must be between one and eight")
     config = plan.config
     directory = folder(root, plan.job_id)
     budget = Decimal(config.budget_cny or "0")
@@ -190,6 +279,9 @@ def execute(plan, root, send, *, limit=None, request_id=None, progress=None):
             return commit("input_cap_too_small")
         completed = 0
         try:
+            if workers > 1 and request_id is None:
+                return _parallel(plan, state, directory, send, commit, stop, limit=limit, workers=workers,
+                                 progress=progress)
             for task in plan.tasks:
                 req = state["requests"][task.request_id]
                 if req["accepted_attempt_id"] or (request_id and task.request_id != request_id):
@@ -200,7 +292,7 @@ def execute(plan, root, send, *, limit=None, request_id=None, progress=None):
                 used = sum(a["request_id"] == task.request_id for a in state["attempts"])
                 # An explicit single-item rerun gets one new attempt, preserving prior charges.
                 allowance = 1 if request_id else config.retries + 1 - used
-                for retry in range(allowance):
+                for _ in range(allowance):
                     if stop.exists():
                         return commit("cancelled")
                     reserve = config.reserve
@@ -210,18 +302,7 @@ def execute(plan, root, send, *, limit=None, request_id=None, progress=None):
                         return commit("budget_exhausted")
                     if digest(task.body) != task.input_hash:
                         raise ValueError("request changed after planning")
-                    started = now()
-                    if run:
-                        run.update(started_at=run["started_at"] or started, finished_at=None)
-                    req["status"] = "running"
-                    course = req["course_id"]
-                    aid = stable_id("attempt", course, [task.request_id, used+retry+1])
-                    state["attempts"].append(dict(record_type="Attempt", schema_version="1.0",
-                        course_id=course, request_id=task.request_id, attempt_id=aid,
-                        provider_request_id=None, started_at=started, finished_at=None,
-                        usage=dict(input_tokens=0, output_tokens=0), error=None, response_ref=None,
-                        cache_hit=False))
-                    state["accounting"][aid] = dict(state="reserved", amount_cny=money(reserve))
+                    _reserve(state, task, reserve)
                     commit("running")
                     retryable = _attempt(state, task, config, directory, send)
                     if run:

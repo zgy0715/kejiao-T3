@@ -12,7 +12,8 @@ type Chapter = {
 }
 type Bridge = {
   id:string; relation_id:string; release_id:string; status:'confirmed'|'diagnostic'|'pending';
-  type:string; label:string; head:Node; tail:Node; proofs:(Proof & {highlight:string})[]
+  type:string; label:string; head:Node; tail:Node; proofs:(Proof & {highlight:string})[];
+  facts?:{fact_id:string;text:string;source:string;condition:string;citations:{evidence_id:string;highlight:string}[]}[]
 }
 type MapData = { course:string; name:string; view:View; version:string; chapters:Chapter[]; directory:Node[];
   bridges:Bridge[]; published_chapters:number; confirmed_bridges:number }
@@ -41,6 +42,7 @@ function MapPage({catalog,course}:{catalog:CourseMapCatalog;course:string}) {
   const [view,setView]=useState<View>(initial==='ppt'||initial==='sub'?initial:'merged')
   const [selected,setSelected]=useState(query.get('bridge')||'')
   const [focus,setFocus]=useState<Node>()
+  const [citation,setCitation]=useState<{bridge:string;index:number;highlight:string}>()
   const [search,setSearch]=useState('')
   const {data,error}=useData<MapData>(url('/api/course-map/'+course,{view}))
   const panel=useRef<HTMLElement>(null)
@@ -51,11 +53,11 @@ function MapPage({catalog,course}:{catalog:CourseMapCatalog;course:string}) {
   const visiblePaths=paths.filter(p=>data?.bridges.some(b=>b.id===p.id))
   const update=(next:View,bridge:string)=>history.replaceState(null,'',url('/course-map',{course,view:next,bridge}))
   const choose=(bridge:Bridge,scroll=true)=>{
-    setSelected(bridge.id);setFocus(undefined);setSearch('');update(view,bridge.id)
+    setSelected(bridge.id);setFocus(undefined);setCitation(undefined);setSearch('');update(view,bridge.id)
     if(scroll) requestAnimationFrame(()=>panel.current?.scrollIntoView({block:'start',behavior:'smooth'}))
   }
   const change=(next:View)=>{
-    setView(next);setFocus(undefined);setSearch('');update(next,selected)
+    setView(next);setFocus(undefined);setCitation(undefined);setSearch('');update(next,selected)
   }
   const learning=(chapter:Chapter,node?:Node,relation?:string)=>url('/learn',{
     ...pin(chapter.publication!,view),concept_id:node?.id||'',relation_id:relation||'',
@@ -161,14 +163,22 @@ function MapPage({catalog,course}:{catalog:CourseMapCatalog;course:string}) {
           <button onClick={()=>{setSelected('');update(view,'')}}>收起说明 ×</button></div>
           <div className="course-map-endpoints">{[active.head,active.tail].map(n=><div key={n.key}><small>{title(n.chapter)}</small>
             {n.status==='learning'?<button onClick={()=>open(n)}>学习 {n.name} ›</button>:<strong>{n.name} · 局部诊断</strong>}</div>)}</div>
+          {!!active.facts?.length&&<><h3>已核验教学讲解</h3>{active.facts.map(f=><article className="course-map-proof" key={f.fact_id}>
+            <div><strong>{sources[f.source]}</strong></div><p>{f.text}</p>
+            {f.citations.map(c=>{const index=active.proofs.findIndex(p=>p.evidence_id===c.evidence_id&&p.source===f.source&&(p.condition||'')===f.condition)
+              return index<0?null:<button key={c.evidence_id} onClick={()=>{
+                setCitation({bridge:active.id,index,highlight:c.highlight})
+                requestAnimationFrame(()=>document.getElementById('cm-proof-'+index)?.scrollIntoView({block:'center',behavior:'smooth'}))
+              }}>查看原文 ↗</button>})}
+          </article>)}</>}
           <h3>原文依据</h3>
-          {active.proofs.map((p,i)=><article className="course-map-proof" key={p.evidence_id+'-'+i}>
+          {active.proofs.map((p,i)=><article className="course-map-proof" id={'cm-proof-'+i} key={p.evidence_id+'-'+i}>
             <div><strong>{sources[p.source]}</strong> <span>{p.filename}</span>
               {!!p.page_refs?.length&&<b>第 {p.page_refs.join('、')} 页</b>}
               {!!p.time_refs?.length&&<b>{time(p.time_refs[0].start_ms)} – {time(p.time_refs.at(-1)!.end_ms)}</b>}
             </div>
             {p.condition&&<p>适用条件　{p.condition}</p>}
-            <blockquote><Highlight quote={p.quote} highlight={p.highlight}/></blockquote>
+            <blockquote><Highlight quote={p.quote} highlight={citation?.bridge===active.id&&citation.index===i?citation.highlight:p.highlight}/></blockquote>
             {p.original_id&&<a href={url('/api/media/'+p.original_id,{release_id:active.release_id,course,view:p.source})} target="_blank" rel="noreferrer">打开原课件 ↗</a>}
             {Object.entries(p.preview_ids||{}).map(([page,id])=><a key={id} href={url('/api/media/'+id,{release_id:active.release_id,course,view:p.source})} target="_blank" rel="noreferrer">第 {page} 页预览 ↗</a>)}
           </article>)}

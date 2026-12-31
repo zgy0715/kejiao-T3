@@ -305,6 +305,23 @@ def _verify(graph):
                                               state="stable" if stable else "unstable")
             if stable:
                 stable_groups[target] = rows
+    revision = audit.get("relation_revisions")
+    if revision is not None:
+        from .relation_revision import prepare, qualify
+
+        if revision["version"] != "relation-revision-1":
+            raise ValueError("unknown formal relation revision policy")
+        candidates, normalization_objects = prepare(course, source, grouped, revision["specs"],
+                                                     names_by_cid, evidence, entries)
+        if revision["normalization_inputs"] != normalization_objects:
+            raise ValueError("revised condition input differs from original candidates")
+        normalized = {r["target_id"]: r for r in records if r["record_type"] == "Decision"
+                      and r["stage"] == "fact" and r["target_id"] in normalization_objects}
+        for target, (key, condition, rows) in qualify(candidates, normalization_objects, normalized).items():
+            if target in stable_groups:
+                raise ValueError("formal relation revision collides with original target")
+            condition_receipts[target] = dict(key=list(key), condition=condition, runs=_rounds(rows), state="stable")
+            stable_groups[target] = rows
     decisions = {(d["stage"], d["target_id"]): d for d in records if
                  d["record_type"] == "Decision" and d["stage"] in {"explanation", "relation"}}
     expected = {"explanation": expected_explanations, "relation": stable_groups}
