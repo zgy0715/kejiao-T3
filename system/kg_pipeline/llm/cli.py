@@ -1,10 +1,12 @@
 """The CLI defaults to local estimates. Real execution requires an explicit online switch."""
 
+from decimal import Decimal
 import json
 import os
 from pathlib import Path
 import re
 import sys
+from urllib.parse import urlsplit
 
 from dotenv import dotenv_values
 from pydantic import ValidationError
@@ -79,14 +81,30 @@ def online_sender(config, *, key_name="KG_LLM_API_KEY"):
     if (config.account in {"demo", "graph-demo"} or config.provider in {"unconfigured", "synthetic"}
             or config.model == "unconfigured" or not config.endpoint):
         raise ValueError("configure a provider, model, HTTPS endpoint and separate account")
-    if config.reserve is None or config.budget_cny is None or float(config.budget_cny) <= 0:
+    priced = (config.reserve is not None and config.budget_cny is not None
+              and Decimal(config.budget_cny) > 0)
+    if not (config.free or priced):
         def blocked(*_):
             raise ValueError("unpriced request blocked")
         return blocked
-    key = os.environ.get(key_name)
-    if key is None:
-        key = dotenv_values(ROOT / ".env.local", interpolate=False).get(key_name)
-    return ChatClient(config.endpoint, key)
+    provider_keys = {
+        ("aliyun", "cn-beijing.maas.qianwenaiapi.com"): "KG_HISTORICAL_LLM_API_KEY",
+        ("zhipu", "open.bigmodel.cn"): "KG_GLM_API_KEY",
+        ("deepseek", "api.deepseek.com"): "KG_DEEPSEEK_API_KEY",
+    }
+    preferred = (provider_keys.get((config.provider, urlsplit(config.endpoint).hostname))
+                 if key_name == "KG_LLM_API_KEY" else None)
+    names = (preferred, key_name) if preferred else (key_name,)
+    local = None
+    for name in names:
+        key = os.environ.get(name)
+        if key is None:
+            if local is None:
+                local = dotenv_values(ROOT / ".env.local", interpolate=False)
+            key = local.get(name)
+        if key:
+            return ChatClient(config.endpoint, key)
+    return ChatClient(config.endpoint, None)
 
 
 def _dispatch(args, data):

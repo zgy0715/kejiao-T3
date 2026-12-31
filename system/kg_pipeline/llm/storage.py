@@ -66,8 +66,14 @@ def other_spending(directory):
     return total
 
 
+def _usage_totals(attempts):
+    return {key: sum(attempt["usage"][key] for attempt in attempts)
+            for key in ("input_tokens", "output_tokens")}
+
+
 def status(root, job_id):
-    return load(folder(root, job_id) / "state.json")["summary"]
+    state = load(folder(root, job_id) / "state.json")
+    return state["summary"] | _usage_totals(state["attempts"])
 
 
 def records(root, job_id):
@@ -208,6 +214,6 @@ def checkpoint(directory, state, reason, budget, previous):
         failures=failures, sources=sources, spent_cny=money(paid), uncertain_cny=money(unknown),
         reserved_cny=money(reserved), account_other_cny=money(previous), budget_cny=money(budget),
         remaining_cny=money(max(Decimal(0), budget-previous-paid-unknown-reserved)),
-        **{k: sum(s[k] for s in sources.values()) for k in ("input_tokens", "output_tokens")})
+        **_usage_totals(attempts))
     save(directory / "state.json", state)
     return state["summary"]

@@ -32,8 +32,20 @@ class ChatClient:
             conn.request("POST", self.path, data, self.headers)
             response = conn.getresponse()
             if response.status != 200:
+                detail = None
+                try:
+                    raw = response.read(4096)
+                    payload = json.loads(raw.decode("utf-8", "replace"))
+                    error = payload.get("error") if isinstance(payload, dict) else None
+                    if isinstance(error, dict):
+                        fields = [str(error[key]) for key in ("code", "message") if error.get(key) is not None]
+                        detail = ": ".join(fields)[:240] or None
+                    elif isinstance(error, str):
+                        detail = error[:240]
+                except (ValueError, HTTPException, OSError, UnicodeError):
+                    detail = None
                 raise ProviderError(f"http_{response.status}",
-                                    response.status in (408, 429) or response.status >= 500)
+                                    response.status in (408, 429) or response.status >= 500, detail)
             content = response.read(4_194_305)
             if len(content) > 4_194_304:
                 raise ProviderError("response_too_large", False)

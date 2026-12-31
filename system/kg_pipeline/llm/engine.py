@@ -13,7 +13,7 @@ from ..config import ROOT, VERSION
 from ..contracts import stable_id, validate_record
 from ..contracts.cli import reject_constant, unique_object
 from .plan import digest, money
-from .storage import checkpoint, folder, load, other_spending, replay, save, writer
+from .storage import checkpoint, folder, load, other_spending, replay, save, status, writer
 
 
 def now():
@@ -59,9 +59,10 @@ def new_state(plan):
 
 
 class ProviderError(Exception):
-    def __init__(self, code, retryable=True):
+    def __init__(self, code, retryable=True, detail=None):
         self.code = code
         self.retryable = retryable
+        self.detail = detail
         super().__init__(code)
 
 
@@ -98,6 +99,7 @@ def _attempt(state, task, config, directory, send, *, position=None, started=Non
     req = state["requests"][task.request_id]
     started = time.monotonic() if started is None else started
     retryable = True
+    detail = None
     try:
         response = send(task.body, config.timeout_seconds)
         if not isinstance(response, dict):
@@ -138,7 +140,7 @@ def _attempt(state, task, config, directory, send, *, position=None, started=Non
     except (TimeoutError, OSError) as exc:
         attempt["error"] = "timeout" if isinstance(exc, TimeoutError) else "transport_error"
     except ProviderError as exc:
-        attempt["error"], retryable = exc.code, exc.retryable
+        attempt["error"], retryable, detail = exc.code, exc.retryable, exc.detail
     else:
         name = f"a{position}.json"
         save(directory / name, payload)
@@ -149,6 +151,8 @@ def _attempt(state, task, config, directory, send, *, position=None, started=Non
         req["status"] = "failed"
         if charge["state"] == "reserved":
             charge["state"] = "uncertain"
+        if detail:
+            charge["error_detail"] = str(detail)[:240]
     charge["elapsed_ms"] = round((time.monotonic() - started) * 1000)
     attempt["finished_at"] = now()
     validate_record(attempt)
@@ -182,6 +186,12 @@ def _reserve(state, task, reserve):
     return len(state["attempts"])
 
 
+def _rate_limit_delay(state, task):
+    """Bounded pause before re-sending one rate-limited request; never adds attempts."""
+    used = sum(attempt["request_id"] == task.request_id for attempt in state["attempts"])
+    return min(2 ** max(0, used - 1), 20)
+
+
 def _parallel(plan, state, directory, send, commit, stop, *, limit, workers, progress):
     """One writer reserves each wave before dispatch and adopts each independent reply."""
     cfg = plan.config
@@ -198,7 +208,7 @@ def _parallel(plan, state, directory, send, commit, stop, *, limit, workers, pro
                     return commit("cancelled")
                 if cfg.reserve is None:
                     return commit("missing_price_or_cap")
-                if Decimal(cfg.budget_cny or "0") <= 0:
+                if Decimal(cfg.budget_cny or "0") <= 0 and not cfg.free:
                     return commit("budget_exhausted")
                 available = Decimal(state["summary"]["remaining_cny"])
                 dispatch, retry = [], []
@@ -220,6 +230,7 @@ def _parallel(plan, state, directory, send, commit, stop, *, limit, workers, pro
                 commit("running")
                 futures = {pool.submit(send, t.body, cfg.timeout_seconds):(t, pos, begun) for t, pos, begun in dispatch}
                 terminal = None
+                pause = 0
                 for future in as_completed(futures):
                     task, pos, begun = futures[future]
                     retryable = _attempt(state, task, cfg, directory, lambda *_: future.result(),
@@ -236,6 +247,8 @@ def _parallel(plan, state, directory, send, commit, stop, *, limit, workers, pro
                         terminal = error
                     elif error:
                         retry.append(task)
+                        if error == "http_429":
+                            pause = max(pause, _rate_limit_delay(state, task))
                     result = commit("running")
                     if progress:
                         progress(result)
@@ -243,6 +256,8 @@ def _parallel(plan, state, directory, send, commit, stop, *, limit, workers, pro
                     return commit(terminal)
                 if sum(recent_transport) >= 3:
                     return commit("transport_unstable")
+                if retry and pause:
+                    time.sleep(pause)
                 wave = retry
     return commit("limit" if limit is not None and len(pending) == limit else
                   "failed_requests" if any(r["status"] == "failed" for r in state["requests"].values()) else "partial")
@@ -266,7 +281,7 @@ def execute(plan, root, send, *, limit=None, request_id=None, progress=None, wor
         if path.exists():
             replay(root, plan.job_id)
             if state.get("blocked"):
-                return state["summary"]
+                return status(root, plan.job_id)
         _recover(state)
         stop = directory / "cancel"
         stop.unlink(missing_ok=True)
@@ -292,13 +307,13 @@ def execute(plan, root, send, *, limit=None, request_id=None, progress=None, wor
                 used = sum(a["request_id"] == task.request_id for a in state["attempts"])
                 # An explicit single-item rerun gets one new attempt, preserving prior charges.
                 allowance = 1 if request_id else config.retries + 1 - used
-                for _ in range(allowance):
+                for turn in range(allowance):
                     if stop.exists():
                         return commit("cancelled")
                     reserve = config.reserve
                     if reserve is None:
                         return commit("missing_price_or_cap")
-                    if budget <= 0 or Decimal(current["remaining_cny"]) < reserve:
+                    if (budget <= 0 and not config.free) or Decimal(current["remaining_cny"]) < reserve:
                         return commit("budget_exhausted")
                     if digest(task.body) != task.input_hash:
                         raise ValueError("request changed after planning")
@@ -318,6 +333,8 @@ def execute(plan, root, send, *, limit=None, request_id=None, progress=None, wor
                         break
                     if not retryable:
                         return commit(state["attempts"][-1]["error"])
+                    if error == "http_429" and turn + 1 < allowance:
+                        time.sleep(_rate_limit_delay(state, task))
                 completed += 1
         except KeyboardInterrupt:
             # Read the last atomic checkpoint, not a half-updated in-memory attempt.

@@ -13,9 +13,14 @@ from .fusion import Input
 from .metrics import KINDS, cross, delta, jaccard
 
 
-def project(src, report, chapter, round_no, surface):
+def project(src, report, chapter, round_no, surface, *, chunk_ids=None):
     course = src.snap["course_id"]
     selected = {k for k, c in src.chunks.items() if chapter is None or chapter in c["chapter_ids"]}
+    if chunk_ids is not None:
+        requested = set(chunk_ids)
+        if not requested <= selected:
+            raise ValueError("material selection differs from source scope")
+        selected = requested
     if not selected or chapter and any(len(src.chunks[k]["chapter_ids"]) != 1 for k in selected):
         raise ValueError("chapter missing or inseparable, prepare and extract separate chunks")
     runs = {k for k, run in src.runs.items() if not round_no or run["replicate_no"] == round_no}

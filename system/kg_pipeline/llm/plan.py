@@ -61,6 +61,12 @@ class Config(Model):
     def reserve(self):
         return self.price(self.input_token_cap, self.max_tokens) if self.input_token_cap else None
 
+    @property
+    def free(self) -> bool:
+        """Explicit zero price and zero ceiling with declared limits; only then may a free plan run."""
+        return (self.budget_cny is not None and Decimal(self.budget_cny) == 0
+                and self.reserve is not None and self.reserve == 0)
+
     def thinking_fields(self) -> dict:
         if self.thinking == "omit":
             return {}

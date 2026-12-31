@@ -9,9 +9,10 @@ from .fusion import Input, fuse, linked
 from .metrics import compare, describe
 from .review import review
 from .recount import recount
+from .retrospective import historical_projection
 from .sampling import inspection
 
-__all__ = ["analyze", "review", "recount"]
+__all__ = ["analyze", "review", "recount", "historical_projection"]
 
 POLICY = "research-1"
 

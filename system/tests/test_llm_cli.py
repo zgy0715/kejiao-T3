@@ -45,3 +45,22 @@ def test_no_explicit_endpoint_or_no_budget_never_reaches_transport(
     config.write_text(llm_config.model_copy(update={"budget_cny": "0"}).model_dump_json(), "utf8")
     assert main(args) == 1
     assert json.loads(capsys.readouterr().out)["attempts"] == 0
+
+
+def test_online_sender_uses_provider_named_keys_only_for_their_endpoint(monkeypatch, llm_config):
+    from kg_pipeline.llm.cli import online_sender
+
+    keys = {"KG_HISTORICAL_LLM_API_KEY": "qianwen-fixture", "KG_GLM_API_KEY": "glm-fixture",
+            "KG_LLM_API_KEY": "default-fixture", "KG_REVIEW_API_KEY": "review-fixture"}
+    for name in keys:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr("kg_pipeline.llm.cli.dotenv_values", lambda *args, **kwargs: keys)
+    aliyun = llm_config.model_copy(update={"provider": "aliyun",
+        "endpoint": "https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1/chat/completions"})
+    glm = llm_config.model_copy(update={"provider": "zhipu",
+        "endpoint": "https://open.bigmodel.cn/api/paas/v4/chat/completions"})
+    assert online_sender(aliyun).headers["Authorization"] == "Bearer qianwen-fixture"
+    assert online_sender(glm).headers["Authorization"] == "Bearer glm-fixture"
+    assert online_sender(aliyun.model_copy(update={"endpoint": "https://example.invalid/chat"})).headers[
+        "Authorization"] == "Bearer default-fixture"
+    assert online_sender(aliyun, key_name="KG_REVIEW_API_KEY").headers["Authorization"] == "Bearer review-fixture"
