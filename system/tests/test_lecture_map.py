@@ -60,6 +60,21 @@ def test_chapter_layout_declares_chapter_reading_scope(client, tmp_path):
     assert result["layout"]["scope_level"] == "chapter"
 
 
+def test_lesson_index_refreshes_after_same_size_atomic_replacement(client, tmp_path):
+    import os
+
+    meta, _, _, _, path, index = install_layout(client, tmp_path)
+    assert client.get("/api/lecture-map").json["layout"]["title"] == "样例第一讲"
+    stat = path.stat()
+    index["releases"][meta["release_id"]][0]["title"] = "样例第二讲"
+    replacement = path.with_suffix(".new")
+    replacement.write_text(json.dumps(index, ensure_ascii=False), "utf8")
+    os.utime(replacement, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    assert replacement.stat().st_size == stat.st_size
+    os.replace(replacement, path)
+    assert client.get("/api/lecture-map").json["layout"]["title"] == "样例第二讲"
+
+
 def test_lecture_layout_flags_and_invalid_evidence_do_not_become_learning_links(client, tmp_path):
     meta, _, edge, proof, path, index = install_layout(client, tmp_path)
     note = tmp_path / "indexes" / "trial-notes.json"

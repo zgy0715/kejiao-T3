@@ -45,19 +45,45 @@ def verified(length, payload):
     return payload["supported"]
 
 
+def apply_question_review(result, jobs, notes):
+    """A reviewed failure withdraws the entire generated answer without changing its receipt."""
+    reasons = [notes[job] for job in jobs if job in notes]
+    if not reasons or result.get("answer_mode") != "online_verified":
+        return result
+    return dict({k: v for k, v in result.items() if k not in ("facts", "answer_mode")},
+                status="insufficient", validation_status="manual_review", answer_text="",
+                fallback_reason="开发者复核发现回答仍有条件或内容疑点，已回退到原文。" + " ".join(reasons))
+
+
 class QuestionService:
-    def __init__(self, config, data, sender, releases):
+    def __init__(self, config, data, sender, releases, approved_questions=None, replay_only=False):
         self.config, self.root, self.send = config, data / "runs", sender
         self.allowed = frozenset(releases)
+        self.approved_questions = None if approved_questions is None else tuple(approved_questions)
+        self.replay_only = replay_only
 
-    def policy(self, info):
+    def policy(self, info, concept=None):
         cfg = self.config
         available = (info["release_id"] in self.allowed and cfg.reserve is not None
                      and Decimal(cfg.budget_cny or "0") > 0)
         if not available:
             return dict(available=False)
-        return dict(available=True, model=cfg.model,
-                    max_cny=money(cfg.reserve * 2 * (cfg.retries+1)))
+        policy = dict(available=True, model=cfg.model, max_cny=money(cfg.reserve * 2 * (cfg.retries+1)))
+        if self.replay_only:
+            policy.update(replay_only=True,max_cny="0")
+        if self.approved_questions is not None:
+            rows = [r for r in self.approved_questions if r["release_id"] == info["release_id"] and
+                    r["view"] == info["view"] and (concept is None or r["concept_id"] == concept)]
+            policy.update(available=bool(rows), limited=True, questions=[r["question"] for r in rows])
+        return policy
+
+    def permits(self, info, body):
+        if not self.policy(info, body.get("concept_id"))["available"]:
+            return False
+        if self.approved_questions is None:
+            return True
+        return not body.get("history") and any(r["release_id"] == info["release_id"] and r["view"] == info["view"] and
+            r["concept_id"] == body.get("concept_id") and r["question"] == body.get("question") for r in self.approved_questions)
 
     def callbacks(self, info, scope):
         if not self.policy(info)["available"]:
@@ -81,9 +107,10 @@ class QuestionService:
             task=Task(request,None,info["view"],1,info["snapshot_id"],body,digest(body),check,stage,decision)
             plan=Plan(cfg,cfg.account+"."+digest(context)[:32],context,(task,))
             jobs.append(plan.job_id)
-            summary=execute(plan,self.root,self.send)
-            if summary["status"] != "complete":
-                raise ValueError("answer stage incomplete")
+            if not self.replay_only:
+                summary=execute(plan,self.root,self.send)
+                if summary["status"] != "complete":
+                    raise ValueError("answer stage incomplete")
             return check(replay(self.root,plan.job_id)[request])
 
         def shorten(prompt):
@@ -124,4 +151,12 @@ def configured(data):
             or not ledger.is_relative_to(data)):
         raise ValueError("invalid question scope or ledger")
     cfg = Config.model_validate(local["model"])
-    return QuestionService(cfg,ledger,online_sender(cfg,key_name="KG_QA_API_KEY"),releases)
+    key_name = local.get("key_name", "KG_QA_API_KEY")
+    if key_name != "KG_QA_API_KEY" and (key_name != "KG_HISTORICAL_LLM_API_KEY" or cfg.provider != "aliyun" or
+            not cfg.endpoint or not cfg.endpoint.startswith("https://cn-beijing.maas.qianwenaiapi.com/")):
+        raise ValueError("invalid question credential scope")
+    replay_only = local.get("replay_only", False)
+    if type(replay_only) is not bool:
+        raise ValueError("invalid question replay policy")
+    return QuestionService(cfg,ledger,None if replay_only else online_sender(cfg,key_name=key_name),releases,
+                           local.get("approved_questions"),replay_only)

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { pin, sources, types, url, useData, type Meta, type Proof, type View } from './api'
+import { replaceNavigation } from './navigation'
 import './course-map.css'
 
 export type CourseMapCatalog = { courses: {id:string; name:string; chapters:number; published:number}[] }
@@ -51,7 +52,7 @@ function MapPage({catalog,course}:{catalog:CourseMapCatalog;course:string}) {
   const title=(id:string)=>data?.chapters.find(c=>c.id===id)?.title||id
   const active=data?.bridges.find(b=>b.id===selected)
   const visiblePaths=paths.filter(p=>data?.bridges.some(b=>b.id===p.id))
-  const update=(next:View,bridge:string)=>history.replaceState(null,'',url('/course-map',{course,view:next,bridge}))
+  const update=(next:View,bridge:string)=>replaceNavigation(url('/course-map',{course,view:next,bridge}))
   const choose=(bridge:Bridge,scroll=true)=>{
     setSelected(bridge.id);setFocus(undefined);setCitation(undefined);setSearch('');update(view,bridge.id)
     if(scroll) requestAnimationFrame(()=>panel.current?.scrollIntoView({block:'start',behavior:'smooth'}))
@@ -123,7 +124,7 @@ function MapPage({catalog,course}:{catalog:CourseMapCatalog;course:string}) {
         </button>):<p>当前已发布及诊断范围内无匹配</p>}</div>}
       </div>
     </div>
-    {error?<div className="course-map-error">{error} <a href={url('/course-map',{course})}>重新读取</a></div>:!data?<p>正在读取课程地图…</p>:<>
+    {error?<div className="course-map-error" role="alert">{error} <a href={url('/course-map',{course,view,bridge:selected})}>重新读取</a></div>:!data?<p role="status">正在读取课程地图…</p>:<>
       <header className="course-map-heading"><div><h1>{data.name} · 全课程知识地图</h1>
         <p>从章节重点进入学习，沿跨章联系理解知识怎样衔接。</p></div>
         <div className="course-map-count"><strong>{data.published_chapters} / {data.chapters.length}</strong> 章节单元已发布 <span>{data.confirmed_bridges} 条正式跨章联系</span></div>
@@ -188,7 +189,7 @@ function MapPage({catalog,course}:{catalog:CourseMapCatalog;course:string}) {
       {data.chapters.some(c=>c.status==='pending')&&<section className="course-map-pending"><h2>其他章节 · 资料已登记，图谱待构建</h2>
         <div>{data.chapters.filter(c=>c.status==='pending').map(c=><article key={c.id}><strong>{c.title}</strong><small>{c.ppt_pages} 页课件 · {c.subtitle_entries?c.subtitle_entries+' 条字幕':'暂无对应字幕'}</small><span>待构建</span></article>)}</div>
       </section>}
-      <footer className="course-map-footer"><a href={url('/archive',{course})}>历史 MVP 图谱 ↗</a><a href="/materials">课程资料 →</a></footer>
+      <footer className="course-map-footer"><a href={url('/archive',{course})}>历史 MVP 图谱 ↗</a><a href={url('/materials',{course,view})}>课程资料 →</a></footer>
     </>}
   </main>
 }

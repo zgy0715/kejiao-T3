@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { pin, sources, types, url, type Edge, type Graph, type Meta, type Params, type View } from './api'
 import { highlightContext, highlightText, proofLocation, subtitleTime, type TextPart } from './lecture-reading'
 import type { LectureReading, LessonLayout, ReadingItem, Selection } from './lecture-types'
+import { originParams } from './navigation'
 
 const roleNames = {
   explanation: '知识点原文要点', relation: '关系原文依据', reference: '本讲引用原文',
@@ -85,6 +86,7 @@ export function ReadingPanel({ reading, error, selection, layout, graph, meta, v
   back: () => void; overview: () => void; openSource: (item: ReadingItem) => void
 }) {
   const [allLinks, expand] = useState(false)
+  const context=originParams(new URLSearchParams(location.search))
   const names = new Map(graph.nodes.map(n => [n.id,n.name]))
   for (const n of layout.nodes) names.set(n.concept_id,n.display)
   const labels = new Map(layout.edges.map(e => [e.relation_id,e.label]))
@@ -140,7 +142,7 @@ export function ReadingPanel({ reading, error, selection, layout, graph, meta, v
           </div>})}
           {related.length>3 && <button className="lesson-text-button" onClick={()=>expand(!allLinks)}>{allLinks?'收起其他联系':`展开全部 ${related.length} 条联系`}</button>}
         </div>}
-        {node && <a className="lesson-detail-link" href={url('/learn',{...pin(meta,view),layout:'classic',concept_id:node.id})}>查看学习卡与笔记 ↗</a>}
+        {node && <><a className="lesson-detail-link" href={url('/ask',{...pin(meta,view),...context,concept_id:node.id})}>知识点问答 ↗</a><a className="lesson-detail-link" href={url('/learn',{...pin(meta,view),...context,layout:'classic',concept_id:node.id})}>查看学习卡与笔记 ↗</a></>}
       </>}
     </div>
     <div className="lesson-proof">

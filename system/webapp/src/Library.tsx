@@ -62,7 +62,7 @@ export function Library({ catalog, courseMaps, materials, releases, flagged }: {
     </>}
     <h2 className="shelfLabel">学习与核查</h2>
     <div className="resourceList">
-    {book && book.pages && <a href="/materials" className="libraryRow">
+    {book && book.pages && <a href={url('/materials',{course:book.course_id,chapter:book.chapter_id})} className="libraryRow">
       <span>原件</span><strong>{courseName(book)}　{book.chapter_id === 'chapter:ds:ch05' ? '第 5 章 · 查找' : book.chapter_id}</strong>
       <small>{book.pages.length} 页课件 · {book.lectures} 讲字幕</small><b>查阅资料 →</b>
     </a>}

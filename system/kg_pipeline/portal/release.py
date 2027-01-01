@@ -104,7 +104,7 @@ def publish(root, directory, review_path, media_path):
         raise ValueError("invalid publication input") from exc
 
 
-@lru_cache(maxsize=8)
+@lru_cache(maxsize=32)
 def _checked(path, rid, stamp):
     bundle = load(path)
     if not isinstance(bundle, dict) or not isinstance(bundle.get("release"), dict):

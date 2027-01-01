@@ -71,16 +71,23 @@ body:has(.lecture-page) .trial { color: #935e20; border-color: #ebd5b5; backgrou
 .lesson-lines { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; overflow:visible; }
 .lesson-line { stroke:var(--tone); fill:none; stroke-width:1.65; opacity:.8; }
 .lesson-line.emphasized { stroke-width:2.9; opacity:1; }
-.lesson-lines .dim { opacity:.15; }
+.lesson-lines .secondary { opacity:.30; }
+.lesson-lines .secondary .lesson-line { stroke-width:1.15; }
+.lesson-lines .dim { opacity:.12; }
 .lesson-arrow { fill:var(--tone); }
 .lesson-line-hit { stroke:transparent; stroke-width:16px; fill:none; pointer-events:stroke; cursor:pointer; }
+.lesson-line-hit:focus-visible { stroke:var(--tone); stroke-width:5px; outline:none; }
+.lesson-lines g:has(.lesson-line-hit:hover),.lesson-lines g:has(.lesson-line-hit:focus-visible) { opacity:1; }
+.lesson-lines g:has(.lesson-line-hit:hover) .lesson-line { stroke-width:2.6; opacity:1; }
 .lecture-page .lesson-node, .lecture-page .lesson-edge-label { position:absolute; transform:translate(-50%,-50%); transition:opacity .12s, box-shadow .12s; }
 .lecture-page .lesson-node {
+  z-index:2; box-sizing:border-box;
   display:flex; align-items:center; justify-content:center; gap:7px; min-height:39px; border-radius:19px;
   border:1.3px solid color-mix(in srgb,var(--tone) 50%,white); background:#fff; color:#18353a;
   padding:7px clamp(10px,1.1vw,16px); line-height:1.35; white-space:nowrap; font-size:14px; font-weight:550;
   box-shadow:0 2px 4px #293b3d0a;
 }
+.lecture-page .lesson-plot.chapter .lesson-node { width:max-content; white-space:normal; overflow-wrap:anywhere; text-align:center; }
 .lesson-node::before { content:''; background:var(--tone); height:7px; width:7px; border-radius:50%; flex-shrink:0; }
 .lecture-page .lesson-node.major { background:var(--tone); border-color:var(--tone); color:#fff; border-radius:12px; padding:10px 19px; font-size:17px; font-weight:700; box-shadow:0 4px 9px color-mix(in srgb,var(--tone) 18%,transparent); }
 .lesson-node.major::before { display:none; }
@@ -88,15 +95,18 @@ body:has(.lecture-page) .trial { color: #935e20; border-color: #ebd5b5; backgrou
 .lecture-page .lesson-node.long { font-size:12px; white-space:normal; max-width:190px; border-radius:13px; text-align:center; }
 .lesson-node.long::before { display:none; }
 .lesson-node.faded { opacity:.40; }
-.lecture-page .lesson-node[aria-pressed=true], .lecture-page .lesson-node:hover, .lecture-page .lesson-edge-label[aria-pressed=true], .lecture-page .lesson-edge-label:hover {
+.lecture-page .lesson-node[aria-pressed=true], .lecture-page .lesson-node:hover {
   box-shadow:0 0 0 3px #fff,0 0 0 5px var(--tone); z-index:3; opacity:1;
 }
 .lecture-page .lesson-node.major:hover { background:var(--tone); color:white; }
 .lecture-page .lesson-edge-label {
   z-index:1; color:var(--tone); background:color-mix(in srgb,var(--tone) 5%,white); border:1px solid color-mix(in srgb,var(--tone) 12%,white);
-  padding:3px 6px; border-radius:6px; white-space:nowrap; font-size:12px; line-height:1.3; font-weight:550;
+  box-sizing:border-box; display:flex; align-items:center; justify-content:center; padding:0; border-radius:6px; white-space:nowrap; font-size:12px; line-height:1.3; font-weight:550;
 }
 .lecture-page .lesson-edge-label[aria-pressed=true] { background:white; font-weight:700; }
+.lecture-page .lesson-edge-label:hover,.lecture-page .lesson-edge-label:focus-visible {
+  outline:2px solid var(--tone); outline-offset:1px;
+}
 .lecture-full-plot { display:flex; }
 .lecture-full-plot .atlas { width:100%; height:100%; }
 .lecture-map-footer { justify-content:space-between; gap:8px; min-height:43px; padding:9px 18px; flex-wrap:wrap; }
@@ -189,9 +199,7 @@ body:has(.lecture-page) .trial { color: #935e20; border-color: #ebd5b5; backgrou
   .lesson-node::before { display:none; }
   .lecture-page .lesson-node.major { font-size:15px; padding:9px 13px; }
   .lecture-page .lesson-node.long { max-width:130px; }
-  .lecture-page .lesson-edge-label { font-size:11px; padding:3px 4px; }
-  .lecture-page .lesson-edge-label.route-left { left:4px!important; transform:translateY(-50%); }
-  .lecture-page .lesson-edge-label.route-right { left:auto!important; right:4px; transform:translateY(-50%); }
+  .lecture-page .lesson-edge-label { font-size:11px; }
   .lecture-reading-anchor { position:fixed; left:0; right:0; bottom:0; z-index:20; max-height:66dvh; overflow:auto; background:white; box-shadow:0 -9px 32px #18353a26; border-radius:14px 14px 0 0; }
   .lesson-reading { grid-template-columns:1fr; gap:12px; padding:13px; }
   .lesson-reading h2 { font-size:18px; }

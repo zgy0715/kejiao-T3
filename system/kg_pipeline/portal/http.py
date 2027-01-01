@@ -1,11 +1,18 @@
 """Request selection always resolves one immutable release."""
 
+from functools import lru_cache
+from pathlib import Path
 from flask import Blueprint, abort, request
 
 from ..llm.storage import load
 from .cards import positions
 from .query import evidence, filtered, number, page, relation_proofs, search
 from .release import current, learning_chapters, read
+
+
+@lru_cache(maxsize=4)
+def _notes_index(path_text, mtime_ns, size, inode):
+    return load(Path(path_text))
 
 
 def metadata(bundle, data=None):
@@ -20,7 +27,8 @@ def metadata(bundle, data=None):
     if data is not None and release["purpose"] in {"trial", "learning"}:
         path = data / "indexes/trial-notes.json"
         if path.exists():
-            index = load(path)
+            stat = path.stat()
+            index = _notes_index(str(path), stat.st_mtime_ns, stat.st_size, stat.st_ino)
             if not isinstance(index, dict):
                 raise ValueError("invalid trial notes")
             if "releases" in index:
@@ -34,7 +42,7 @@ def metadata(bundle, data=None):
                 raise ValueError("invalid trial annotations")
     chunks = {r["chunk_id"] for r in bundle["records"] if r["record_type"] == "Chunk"}
     result = dict(release, views=views, chapters=snap["chapter_ids"], redirects=report["redirects"],
-                  chunk_count=len(chunks), trial_notes=notes)
+                  chunk_count=len(chunks), trial_notes=dict(notes))
     if data is not None:
         from .lecture import local_lesson
         lesson = local_lesson(data, release["release_id"])
@@ -432,15 +440,33 @@ def portal(data, answer, validate, similarity, questions=None):
             abort(400)
         bundle, info = select(root, body)
         nodes, edges = graph_data(bundle, info["view"])
-        if body.get("online") and questions and questions.policy(info)["available"]:
+        blocked = metadata(bundle, data)["trial_notes"]
+        if body.get("online") and questions and questions.permits(info, body):
+            from .model_question import apply_question_review
+
             generate, verify, jobs = questions.callbacks(info, bundle["release"]["scope_id"])
-            result = ask(bundle, info, nodes, body, generate, verify, similarity)
+            result = ask(bundle, info, nodes, body, generate, verify, similarity, blocked=blocked)
+            path = data / "indexes/question-review-notes.json"
+            if path.is_file():
+                notes = load(path)
+                if not isinstance(notes, dict) or any(not isinstance(v, str) or not v.strip() for v in notes.values()):
+                    raise ValueError("invalid question review notes")
+                result = apply_question_review(result, jobs, notes)
             return dict(result, jobs=jobs)
-        return ask(bundle, info, nodes, body, answer, validate, similarity)
+        teaching = None
+        if not body.get("online") and not answer and not validate:
+            from ..teaching.edition import read_edition
+            from .lecture import local_teaching_notes
+
+            edition = read_edition(data, info["release_id"])
+            if edition:
+                notes = local_teaching_notes(data, edition)
+                teaching = [f for f in edition["facts"] if f["fact_id"] not in notes and f["owner_id"] not in blocked]
+        return ask(bundle, info, nodes, body, answer, validate, similarity, teaching=teaching, blocked=blocked)
 
     @api.get("/question/policy")
     def question_policy():
         _, info = select(root, request.args)
-        return questions.policy(info) if questions else dict(available=False)
+        return questions.policy(info, request.args.get("concept_id")) if questions else dict(available=False)
 
     return api

@@ -1,5 +1,7 @@
 """Resolve a local lesson reading layout against one immutable, verified publication."""
 
+from functools import lru_cache
+from pathlib import Path
 from typing import Annotated, Literal
 
 from flask import abort
@@ -62,11 +64,17 @@ class Lesson(Model):
     edges: list[FocusRelation]
 
 
+@lru_cache(maxsize=4)
+def _lesson_index(path_text, mtime_ns, size, inode):
+    return load(Path(path_text))
+
+
 def local_lesson(data, release_id, lesson_id=None):
     path = data / "indexes/lecture-maps.json"
     if not path.is_file():
         return None
-    content = load(path)
+    stat = path.stat()
+    content = _lesson_index(str(path), stat.st_mtime_ns, stat.st_size, stat.st_ino)
     if content["version"] != "lecture-map-1" or not isinstance(content["releases"], dict):
         raise ValueError("invalid lecture map index")
     lessons = [Lesson.model_validate(raw) for raw in content["releases"].get(release_id, [])]

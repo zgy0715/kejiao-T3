@@ -17,6 +17,7 @@ import {
 } from './api'
 import { Original, EdgeInfo } from './Sources'
 import { Notebook, Migration, keyFor, loadNotes, type Notes } from './Notes'
+import { originParams, recordSelection, replaceNavigation } from './navigation'
 
 type Hit = Concept & {
   match: 'name' | 'alias' | 'mention'
@@ -97,12 +98,13 @@ export function Learn({ meta, all }: { meta: Meta; all: Graph }) {
   const query = new URLSearchParams(location.search)
   const initial: Selection = {
     id: query.get('concept_id') || '',
-    view: query.get('view') === 'sub' ? 'sub' : query.get('view') === 'ppt' ? 'ppt' : 'merged',
+    view: query.get('view') === 'sub' && meta.views.sub ? 'sub' : query.get('view') === 'ppt' && meta.views.ppt ? 'ppt' : 'merged',
     compare: false,
-    chapter: '',
+    chapter: meta.chapters.includes(query.get('chapter')||'') ? query.get('chapter')! : '',
     kind: '',
     state: '',
     expanded: false,
+    edge: all.edges.find(e=>e.id===query.get('relation_id')),
   }
   const [s, set] = useState(initial)
   const [q, search] = useState('')
@@ -113,6 +115,10 @@ export function Learn({ meta, all }: { meta: Meta; all: Graph }) {
   const [notice, status] = useState('')
   const panel = useRef<HTMLElement>(null)
   const stack = useRef<{ selection: Selection; scroll: number; focus: HTMLElement }[]>([])
+  useEffect(()=>{
+    const selection=s.edge?{kind:'relation' as const,id:s.edge.id}:s.id?{kind:'concept' as const,id:s.id}:null
+    replaceNavigation(url('/learn',{...recordSelection(new URLSearchParams(location.search),meta,s.view,false,selection),layout:'classic',chapter:s.chapter}))
+  },[meta,s.view,s.id,s.edge?.id,s.chapter])
   const change = (patch: Partial<Selection>) => {
     stack.current.push({
       selection: s,
@@ -410,7 +416,7 @@ export function Learn({ meta, all }: { meta: Meta; all: Graph }) {
               <summary>全部联系 · {d.total}</summary>
               <RelationList key={url(s.id, p)} id={s.id} p={p} names={names} inspect={inspect} />
             </details>
-            <a className="primary" href={url('/ask', { ...pin(meta, s.view), concept_id: s.id })}>
+            <a className="primary" href={url('/ask', { ...pin(meta, s.view), ...originParams(query),layout:'classic',concept_id: s.id })}>
               围绕这个知识点提问 ↗
             </a>
             <Notebook id={s.id} notes={notes} save={save} />

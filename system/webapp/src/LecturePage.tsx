@@ -3,6 +3,7 @@ import { Atlas } from './Atlas'
 import { chapterName, courseName, pin, sources, url, useData, type Graph, type Meta, type View } from './api'
 import { LectureCanvas } from './LectureCanvas'
 import { ReadingPanel, SourceDialog } from './LectureReading'
+import { originParams, recordSelection, replaceNavigation } from './navigation'
 import type { LectureMapResult, LectureReading, ReadingItem, Selection } from './lecture-types'
 import './lecture.css'
 
@@ -19,7 +20,7 @@ export function LecturePage({ meta, all, initialMap }: { meta: Meta; all: Graph;
     {kind:'concept',id:initialId,proofIndex:0} : initialEdge && all.edges.some(e=>e.id===initialEdge) ?
       {kind:'relation',id:initialEdge,proofIndex:0} : null
   const [state,setState] = useState<State>({view:(initialView==='ppt'||initialView==='sub') && meta.views[initialView] ? initialView : 'merged',
-    full:!!initialSelection && !(initialSelection.kind==='concept' ? initialMap.layout.nodes.some(n=>n.concept_id===initialSelection.id) :
+    full:query.get('graph_scope')==='full'||!!initialSelection && !(initialSelection.kind==='concept' ? initialMap.layout.nodes.some(n=>n.concept_id===initialSelection.id) :
       initialMap.layout.edges.some(e=>e.relation_id===initialSelection.id)),selection:initialSelection})
   const [directory, showDirectory] = useState(false)
   const [queryText, search] = useState('')
@@ -43,6 +44,10 @@ export function LecturePage({ meta, all, initialMap }: { meta: Meta; all: Graph;
     ...params,lesson_id:layout.id,[selection.kind==='concept'?'concept_id':'relation_id']:selection.id,
   }):null)
   const error = mapQuery.error || graphQuery.error
+
+  useEffect(()=>{
+    replaceNavigation(url('/learn',recordSelection(new URLSearchParams(location.search),meta,view,full,selection)))
+  },[meta,view,full,selection?.kind,selection?.id])
 
   function remember(next:State) {
     stack.current.push({state, scrollY:window.scrollY, panelScroll:panel.current?.scrollTop || 0, focus:document.activeElement as HTMLElement|null})
@@ -134,6 +139,7 @@ export function LecturePage({ meta, all, initialMap }: { meta: Meta; all: Graph;
     selection?.kind==='relation' ? layout?.edges.some(e=>e.relation_id===selection.id) : true
   const trialFlags=graph?.edges.filter(edge=>meta.trial_notes[edge.id]).length || 0
   const scopeUnit=initialMap.layout.scope_level==='chapter'?'章':'讲'
+  const fullScope=meta.purpose==='trial'?'完整试跑范围':meta.purpose==='learning'?'完整学习范围':'完整实验范围'
   return <main className={'lecture-page ' + (selection?'has-selection':'')}>
     <div className="lecture-heading">
       <div>
@@ -152,7 +158,7 @@ export function LecturePage({ meta, all, initialMap }: { meta: Meta; all: Graph;
     </div>
     <section className="lecture-card">
       <div className="lecture-map-header">
-        <div><h2>{full?'完整图谱':`整${scopeUnit}重点图`}</h2><small>{full?'完整试跑范围':'多个学习主题'} · {full?graph?.nodes.length:shownCount} 个知识点 · {full?graph?.edges.length:layout?.edges.length} 条联系</small></div>
+        <div><h2>{full?'完整图谱':`整${scopeUnit}重点图`}</h2><small>{full?fullScope:'多个学习主题'} · {full?graph?.nodes.length:shownCount} 个知识点 · {full?graph?.edges.length:layout?.edges.length} 条联系</small></div>
         {selection ? <button className="lesson-action" onClick={overview}>← 返回整{scopeUnit}</button> :
           <small className="lecture-guide">● 点知识点看讲解 <span>⟶</span> 点连线看依据</small>}
       </div>
@@ -179,7 +185,7 @@ export function LecturePage({ meta, all, initialMap }: { meta: Meta; all: Graph;
           pick={pick} setProof={index=>setState({...state,selection:{...selection,proofIndex:index}})} back={back} overview={overview} openSource={openSource}/>
       </div>}
     </section>
-    <footer className="lecture-other"><a href={url('/learn',{...params,layout:'classic',concept_id:selection?.kind==='concept'?selection.id:''})}>学习记录与原探索页 ↗</a></footer>
+    <footer className="lecture-other"><a href={url('/learn',{...params,...originParams(query),layout:'classic',concept_id:selection?.kind==='concept'?selection.id:''})}>学习记录与原探索页 ↗</a></footer>
     {source && <SourceDialog key={source.item.evidence_id} item={source.item} params={source.params} close={closeSource}/>}
   </main>
 }

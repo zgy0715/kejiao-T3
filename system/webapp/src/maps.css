@@ -1,10 +1,12 @@
 /* Shared navigation and reading surfaces */
 :root { --blue:#126f66; --line:#dfe6e7; --muted:#60727e; color:#172f3b; background:#f4f7f7; }
-.top {background:#fff; color:#18383c; border-bottom:1px solid var(--line); padding-inline:4%; gap:4vw}
+.top {background:#fff; color:#18383c; border-bottom:1px solid var(--line); padding-inline:clamp(12px,3vw,42px); gap:clamp(8px,2vw,30px)}
 .brand {color:inherit;letter-spacing:.02em}
-.top nav a { color:#526573; border-bottom-width:3px; font-size:14px; }
+.top nav {flex-shrink:0;min-width:0}
+.top nav a {color:#526573; border-bottom-width:3px; font-size:14px; white-space:nowrap; flex:none}
 .top nav a.on,.top nav a:hover { color:#116b61; background:transparent; border-color:#1d8979 }
-.top .course select {color:#284752;background:#f4f7f7;border-color:#e1e8e8;max-width:min(32vw,370px)}
+.top .course {min-width:0}
+.top .course select {color:#284752;background:#f4f7f7;border-color:#e1e8e8;min-width:0;max-width:min(32vw,370px)}
 .top .trial {color:#89602d;background:#fff3de;border-color:#f6e3c4}
 button:hover:not(:disabled), .active, a:not(.brand,.primary):hover { background:#edf7f5;color:#125f57 }
 button:focus-visible,a:focus-visible,summary:focus-visible {outline-color:#36a596}
@@ -122,6 +124,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible {outline-color:#36a59
 }
 @media(max-width:1040px){
  .top {gap:12px;padding-inline:14px}
+ .top nav a {padding-inline:10px}
  .subjectTop svg {max-width:38%}
  .subjectNumbers {gap:12px}
  .subjectTop {padding:22px 18px}
@@ -141,6 +144,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible {outline-color:#36a59
 }
 @media(max-width:780px) {
  .top {gap:4px}
+ .top nav {flex-shrink:1;overflow-x:auto;scrollbar-width:none}
  .top:not(:has(.course)) {height:60px}
 }
 @media(max-width:520px) {

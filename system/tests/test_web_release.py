@@ -55,6 +55,26 @@ def test_trial_notes_are_scoped_to_a_release_and_known_edges(client, tmp_path):
     assert client.get("/api/meta").status_code == 409
 
 
+def test_trial_notes_refresh_after_same_size_atomic_replacement(client, tmp_path):
+    import os
+
+    meta, = client.get("/api/meta").json["courses"]
+    edge = client.get("/api/graph").json["edges"][0]["id"]
+    path = tmp_path / "indexes" / "trial-notes.json"
+    path.parent.mkdir(exist_ok=True)
+    first = {"release_id": meta["release_id"], "notes": {edge: "方向待核"}}
+    path.write_text(json.dumps(first, ensure_ascii=False), "utf8")
+    assert client.get("/api/meta").json["courses"][0]["trial_notes"][edge] == "方向待核"
+    stat = path.stat()
+    first["notes"][edge] = "条件待核"
+    replacement = path.with_suffix(".new")
+    replacement.write_text(json.dumps(first, ensure_ascii=False), "utf8")
+    os.utime(replacement, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    assert replacement.stat().st_size == stat.st_size
+    os.replace(replacement, path)
+    assert client.get("/api/meta").json["courses"][0]["trial_notes"][edge] == "条件待核"
+
+
 def test_learning_release_keeps_local_relationship_review_notes(client, tmp_path):
     from kg_pipeline.portal.http import metadata
     from kg_pipeline.portal.release import read

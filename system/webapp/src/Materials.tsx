@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import { chapterName, courseName, useData } from './api'
+import { useEffect, useState } from 'react'
+import { chapterName, courseName, useData, url, type Params } from './api'
+import { materialMatches, replaceNavigation } from './navigation'
 import './materials.css'
 
 type Entry = { entry_id: string; start_ms: number; end_ms: number; text: string }
@@ -21,7 +22,7 @@ function time(ms: number) {
 const label = (s: Segment) => s.ranges.map(([a,b]) => a === b ? a : a + '–' + b).join('、') + ' 页'
 const covers = (s: Segment, n: number) => s.ranges.some(([a,b]) => a <= n && n <= b)
 
-function Reader({ book }: { book: Book }) {
+function Reader({ book, back }: { book: Book; back: Params }) {
   const { pages, segments } = book
   const [number, setNumber] = useState(segments[0]?.ranges[0][0] ?? 1)
   const [part, setPart] = useState(0)
@@ -48,6 +49,7 @@ function Reader({ book }: { book: Book }) {
     <main className="materials">
       <div className="bookHead">
         <div>
+          <a className="bookBack" href={url('/learn',back)}>← 返回当前章节学习</a>
           <small>{courseName(book)}　/　{chapterName(book.chapter_id)}</small>
           <h1>{book.chapter_id === 'chapter:ds:ch05' ? '查找' : '章节资料'} <span>本地原件</span></h1>
           <small>{pages.length} 页课件　·　{book.lectures} 讲字幕　·　教学范围待核，不计入实验统计</small>
@@ -106,8 +108,23 @@ function Reader({ book }: { book: Book }) {
   )
 }
 
-export function Materials() {
+export function Materials({scope,back}:{scope:Params;back:Params}) {
   const { data, error } = useData<Book | { available: false }>('/api/materials')
-  if (!data?.available) return <main className="reader">{error || (data ? '本机尚未登记章节资料。' : '正在读取资料…')}</main>
-  return <Reader book={data} />
+  const query=new URLSearchParams(scope)
+  const matches=!!data?.available&&materialMatches(data,query)
+  useEffect(()=>{
+    if(data?.available&&matches&&!scope.chapter&&!scope.release_id)
+      replaceNavigation(url('/materials',{...scope,course:data.course_id,chapter:data.chapter_id}))
+  },[data,matches,scope])
+  if(error) return <main className="reader"><h1>课程资料暂时无法读取</h1><p role="alert">{error}</p>
+    <button onClick={()=>location.reload()}>重试课程资料</button></main>
+  if(!data) return <main className="reader" role="status">正在读取资料…</main>
+  if(!data.available||!matches) return <main className="reader">
+    <h1>当前课程或章节暂无已登记的资料阅读</h1>
+    <p>{scope.course?courseName({course_id:scope.course}):'本机课程'} {scope.chapter?chapterName(scope.chapter):''} 的独立课件与字幕阅读入口尚未登记。</p>
+    <p>已发布知识点的原文仍可从相应学习图谱查阅。</p>
+    <a href={url('/learn',back)}>← 返回当前课程或章节</a>
+    {data.available&&<p><a href={url('/materials',{course:data.course_id,chapter:data.chapter_id})}>查看已登记的{courseName(data)} · {chapterName(data.chapter_id)}资料 →</a></p>}
+  </main>
+  return <Reader book={data} back={back}/>
 }
