@@ -54,6 +54,17 @@ ppt_support_not_found，语境不足、条件不明或冲突时判 insufficient_
 只返回 JSON {"verdict":"标签","reason":"简短理由","quotes":[{"chunk_id":"片段编号","quote":"原句"}]}。
 引用重复时给出从零开始的 start 字符下标，无引文时用空数组。"""
 
+RETROSPECTIVE_POLICY = "x01-retrospective-1"
+RETROSPECTIVE_PROMPT = GUARD + RULES + """
+仅用送审课件文字核查候选关系，核对两端身份、类型、方向、适用条件及对比维度。
+conditions 为实际候选的条件列表，空字符串表示未明示条件。对每个条件分别判断。
+至少一个条件的完整候选断言得到明确支持，判 ppt_support_found；覆盖充分但所有条件均未检出支持，判
+ppt_support_not_found；语境不足、条件不明或证据冲突时判 insufficient_evidence。
+支持票的每条引文必须逐字出自送审片段，并标明它实际支持的 conditions 下标（从 0 开始）。
+未检出支持或证据不足的引文如有，只用于说明判断，condition_index 填 null。
+只返回 JSON {"verdict":"标签","reason":"简短理由","quotes":[{"chunk_id":"片段编号","quote":"原句","condition_index":0}]}。
+保留原句的文字、空格、标点及大小写。引用重复时另给从零开始的 start 字符下标。无引文时用空数组。"""
+
 
 class Quote(Citation):
     chunk_id: Text
@@ -65,42 +76,78 @@ class Reply(Model):
     quotes: list[Quote]
 
 
+class ConditionQuote(Quote):
+    condition_index: int | None = None
+
+
+class ConditionReply(Reply):
+    quotes: list[ConditionQuote]
+
+
+def _locate_quote(chunks, quote):
+    if quote.chunk_id not in chunks:
+        raise ProviderError("outside_review_pages")
+    chunk = chunks[quote.chunk_id]
+    raw = dict(chunk, text="".join(s["original_text"] for s in chunk["source_spans"]))
+    return locate(raw, identity_offsets(raw), quote)
+
+
 def citations(chunks, data):
     vote = Reply.model_validate(data)
     if vote.verdict == FOUND and not vote.quotes:
         raise ProviderError("missing_support")
     proofs = {}
     for q in vote.quotes:
-        if q.chunk_id not in chunks:
-            raise ProviderError("outside_review_pages")
-        chunk = chunks[q.chunk_id]
-        raw = dict(chunk, text="".join(s["original_text"] for s in chunk["source_spans"]))
-        proof = locate(raw, identity_offsets(raw), q)
+        proof = _locate_quote(chunks, q)
         proofs[proof["evidence_id"]] = proof
     return proofs
 
 
-def plan_review(src, comparison, objects, cfg):
+def condition_citations(chunks, conditions, data):
+    vote = ConditionReply.model_validate(data)
+    if vote.verdict == FOUND and not vote.quotes:
+        raise ProviderError("missing_support")
+    proofs, support = {}, defaultdict(set)
+    for quote in vote.quotes:
+        idx = quote.condition_index
+        if vote.verdict == FOUND and (idx is None or not 0 <= idx < len(conditions)):
+            raise ProviderError("invalid_condition_index")
+        if vote.verdict != FOUND and idx is not None:
+            raise ProviderError("unsupported_condition_index")
+        proof = _locate_quote(chunks, quote)
+        eid = proof["evidence_id"]
+        proofs[eid] = proof
+        if vote.verdict == FOUND:
+            support[idx].add(eid)
+    return dict(proofs=proofs, support={i: sorted(ids) for i, ids in support.items()})
+
+
+def plan_review(src, comparison, objects, cfg, *, policy="x01-1"):
+    if policy not in ("x01-1", RETROSPECTIVE_POLICY):
+        raise ValueError("unknown X01 policy")
+    conditioned = policy == RETROSPECTIVE_POLICY
+    prompt = RETROSPECTIVE_PROMPT if conditioned else PROMPT
     run = next(iter(src.runs.values()))
     common = dict(course_id=run["course_id"], scope_id=run["scope_id"], stage="x01",
-        experiment_id=run["experiment_id"], group_no=run["group_no"], policy_version="x01-1",
+        experiment_id=run["experiment_id"], group_no=run["group_no"], policy_version=policy,
         model=cfg.model, provider=cfg.provider, model_revision=cfg.model_revision,
         config_hash=digest(cfg.model_dump(exclude={"account", "budget_cny"})),
-        prompt_hash=hashlib.sha256(PROMPT.encode()).hexdigest())
+        prompt_hash=hashlib.sha256(prompt.encode()).hexdigest())
     meta = dict(common, source_kind="ppt", comparison_id=comparison["comparison_id"],
                 dataset_version=run["dataset_version"], objects=objects)
     tasks = []
     for cid, obj in sorted(objects.items()):
         body = dict(model=cfg.model, temperature=cfg.temperature, max_tokens=cfg.max_tokens,
                     response_format={"type": "json_object"}, messages=[
-                        dict(role="system", content=PROMPT),
+                        dict(role="system", content=prompt),
                         dict(role="user", content=json.dumps(obj, sort_keys=True, ensure_ascii=False))])
         body.update(cfg.thinking_fields())
         allowed = {p["chunk_id"]: src.chunks[p["chunk_id"]] for page in obj["pages"] for p in page["parts"]}
+        validator = partial(condition_citations, allowed, obj["conditions"]) if conditioned else partial(citations, allowed)
         did, requests = judgment_ids(**common, object_key=cid, evidence_ids=[],
             input_hash=digest([comparison["comparison_id"], body, list(allowed)]))
         for i, rid in enumerate(requests, 1):
-            tasks.append(Task(rid, None, "ppt", i, cid, body, digest(body), partial(citations, allowed),
+            tasks.append(Task(rid, None, "ppt", i, cid, body, digest(body), validator,
                               "x01", did))
     return Plan(cfg, cfg.account + "." + digest(meta)[:32], meta, tuple(tasks))
 

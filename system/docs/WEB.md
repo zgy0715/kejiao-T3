@@ -23,6 +23,10 @@
 
 真实使用的反馈和页面判定由作者确认。下文浏览器操作用于开发者检查现有功能。
 
+Phase 7.6.4D 在 `/insights?course=ds` 按已登记的回顾性研究展示研究发现、分章统计、候选及原文和方法范围。`GET /api/studies` 读取本地已校验的研究目录，`GET /api/studies/<comparison_id>` 返回固定统计与关系列表，`/relations/<relation_id>` 返回所选来源原文和X01检索页。`/export` 支持指标CSV、候选CSV、关系CSV、研究JSON及图表SVG。文件摘要、三章投影和原来源发布ID在登记时验证。显式 `release_id` 仍可访问原分源试跑研究页面。
+
+本地登记命令为 `python -m kg_pipeline research register-retrospective <本机登记JSON>`，登记经验证的研究导出、章投影、固定学习发布及可选的独立复核文件。真实文件及登记清单保留本机。网页查询及导出仅使用已登记数据，无新增模型调用。
+
 ## 图谱改版后的验收场景
 
 当前 `/archive` 为历史课程图入口。[正式课程知识地图](http://127.0.0.1:5050/course-map?course=ds) 读取章节发布和局部诊断证据；从正式章进入[学习页](http://127.0.0.1:5050/learn) 默认打开已登记重点图，支持在同页读取现有已核验原文、切换完整图及来源。其他未登记阅读布局的发布沿用原学习页。下列场景对应[产品重修方向](PRODUCT_REDESIGN.md)和[教学内容设计](TEACHING_CONTENT.md)。

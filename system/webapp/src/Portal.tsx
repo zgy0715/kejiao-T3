@@ -5,6 +5,7 @@ import { Learn } from './Learn'
 import { LecturePage } from './LecturePage'
 import type { LectureMapResult } from './lecture-types'
 import { Research } from './Research'
+import { RetrospectiveResearch, type StudyCatalog } from './RetrospectiveResearch'
 import { Ask } from './Sources'
 import { Materials } from './Materials'
 import { Pilots } from './Pilots'
@@ -45,10 +46,14 @@ function App() {
   const catalog = useData<Catalog>('/api/archive')
   const courseMaps = useData<CourseMapCatalog>('/api/course-map')
   const rid = query.get('release_id')
+  const researchRoute = route === '/insights' && !rid
+  const retrospective = useData<StudyCatalog>(researchRoute ? url('/api/studies', {course: query.get('course') || ''}) : null)
+  const selectedStudy = retrospective.data?.items.find(s => !query.get('comparison_id') || s.comparison_id === query.get('comparison_id'))
+  const waitingStudy = researchRoute && !retrospective.data && !retrospective.error
   const home = route === '/' && !query.size && ((!courseMaps.data&&!courseMaps.error) ||
     !!courseMaps.data?.courses.length || !!catalog.data?.courses.length || !!data?.materials)
   const pilots = route === '/pilots'
-  const standalone = reading || home || archive || pilots || map
+  const standalone = reading || home || archive || pilots || map || !!selectedStudy
   const eligible = current.filter(c=>(!query.get('course') || c.course_id===query.get('course')) &&
     (!query.get('chapter') || c.chapters.includes(query.get('chapter')!)))
   const meta = rid
@@ -56,6 +61,8 @@ function App() {
     : eligible.find((c) => c.purpose === (route === '/insights' ? 'experiment' : 'learning')) ||
       eligible.find((c) => c.purpose === 'trial') || eligible[0]
   const p: Record<string, string> = meta ? pin(meta) : {}
+  const researchCourse = query.get('course') || selectedStudy?.course_id || meta?.course_id || ''
+  const researchCourses = Array.from(new Set([...(selectedStudy ? [selectedStudy.course_id] : []), ...current.map(c=>c.course_id)]))
   return (
     <>
       <header className="top">
@@ -81,12 +88,13 @@ function App() {
           <a className={!standalone && route !== '/insights' ? 'on' : ''} href={standalone ? '/learn' : url('/learn', p)}>
             学习
           </a>
-          <a className={route === '/insights' ? 'on' : ''} href={standalone ? '/insights' : url('/insights', p)}>
+          <a className={route === '/insights' ? 'on' : ''} href={url('/insights', { course: researchCourse })}>
             研究
           </a>
           {(reading || data?.materials) && <a className={reading ? 'on' : ''} href="/materials">课程资料</a>}
         </nav>
-        {!standalone && meta && (
+        {selectedStudy ? <div className="course"><select aria-label="研究课程" value={selectedStudy.course_id}
+          onChange={e=>location.assign(url('/insights',{course:e.target.value}))}>{researchCourses.map(id=><option key={id} value={id}>{courseName({course_id:id})}</option>)}</select></div> : !standalone && meta && (
           <div className="course">
             <span className="trial">{meta.purpose === 'trial' ? '试跑' : meta.purpose === 'learning' ? '学习版' : '实验版'}</span>
             <select
@@ -117,6 +125,10 @@ function App() {
         !catalog.data && !courseMaps.data?.courses.length ? <p className="reader">{catalog.error||'读取课程…'}</p> :
         <Library catalog={catalog.data||{version:'',courses:[]}} courseMaps={courseMaps.data} materials={!!data?.materials} releases={current}
           flagged={courses.filter(c => !current.includes(c) && Object.keys(c.trial_notes).length > 0)} />
+      ) : selectedStudy ? <RetrospectiveResearch key={selectedStudy.comparison_id} identity={selectedStudy} /> : waitingStudy ? (
+        <main className="reader"><p>正在读取已登记的研究版本…</p></main>
+      ) : researchRoute && (retrospective.error || query.has('comparison_id')) ? (
+        <main className="reader"><h1>研究版本暂不可用</h1><p>{retrospective.error || '请选择本机已登记的研究版本。'}</p><a href={url('/insights',{course:researchCourse})}>重新选择研究版本</a></main>
       ) : meta ? (
         <Course meta={meta} />
       ) : (

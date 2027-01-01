@@ -21,6 +21,7 @@ def register(commands):
     p.add_argument("--ppt", type=Path)
     p.add_argument("--sub", type=Path)
     actions.add_parser("verify").add_argument("directory", type=Path)
+    actions.add_parser("register-retrospective", help="Register an approved local retrospective study for the research page").add_argument("index", type=Path)
     p = actions.add_parser("review")
     p.add_argument("directory", type=Path)
     p.add_argument("--config", type=Path, required=True)
@@ -46,6 +47,11 @@ def synthetic(body, timeout):
 
 def dispatch(args, data):
     try:
+        if args.action == "register-retrospective":
+            from ..portal.retrospective import register as register_study
+
+            print(json.dumps(register_study(data, args.index), ensure_ascii=False))
+            return 0
         if args.action in ("review", "verify", "recount"):
             directory = args.directory
             report = verify(directory)

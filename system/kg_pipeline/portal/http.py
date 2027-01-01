@@ -205,6 +205,25 @@ def portal(data, answer, validate, similarity, questions=None):
             abort(404)
         return serve(data / "raw", images, str(page_no))
 
+    @api.get("/studies")
+    def study_catalog():
+        from .retrospective import catalog
+
+        return catalog(data, request.args.get("course"))
+
+    @api.get("/studies/<comparison>")
+    @api.get("/studies/<comparison>/relations/<rid>")
+    @api.get("/studies/<comparison>/export")
+    def retrospective_study(comparison, rid=None):
+        from .retrospective import study
+
+        selected = study(data, comparison)
+        if rid:
+            return selected.detail(rid)
+        if request.path.endswith("/export"):
+            return selected.download(request.args.get("format", "json"))
+        return selected.overview()
+
     @api.get("/meta")
     def meta():
         if "release_id" in request.args:

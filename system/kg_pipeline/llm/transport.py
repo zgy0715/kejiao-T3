@@ -33,17 +33,24 @@ class ChatClient:
             response = conn.getresponse()
             if response.status != 200:
                 detail = None
+                provider_code = None
+                provider_message = ""
                 try:
                     raw = response.read(4096)
                     payload = json.loads(raw.decode("utf-8", "replace"))
                     error = payload.get("error") if isinstance(payload, dict) else None
                     if isinstance(error, dict):
+                        provider_code = str(error.get("code"))
+                        provider_message = str(error.get("message", ""))
                         fields = [str(error[key]) for key in ("code", "message") if error.get(key) is not None]
                         detail = ": ".join(fields)[:240] or None
                     elif isinstance(error, str):
                         detail = error[:240]
                 except (ValueError, HTTPException, OSError, UnicodeError):
                     detail = None
+                if (response.status == 429 and provider_code == "1113" and
+                        (self.host == "open.bigmodel.cn" or "余额不足" in provider_message)):
+                    raise ProviderError("insufficient_balance", False, detail)
                 raise ProviderError(f"http_{response.status}",
                                     response.status in (408, 429) or response.status >= 500, detail)
             content = response.read(4_194_305)

@@ -61,3 +61,31 @@ def test_never_send_a_real_key_over_plain_http():
         ChatClient("http://127.0.0.1/chat", "private")
     with pytest.raises(ValueError):
         ChatClient("https://example.invalid/chat", "")
+
+
+def test_exhausted_provider_balance_stops_without_rate_limit_retries(tmp_path, llm_config, trial_bundle):
+    received = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            received.append(1)
+            self.send_response(429)
+            self.end_headers()
+            self.wfile.write(json.dumps({"error": {"code": "1113", "message": "余额不足或无可用资源包,请充值。"}}).encode())
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            client = ChatClient(f"http://127.0.0.1:{server.server_port}/chat", None)
+            result = execute(plan_trial(trial_bundle, llm_config), tmp_path, client)
+            assert result["reason"] == "insufficient_balance"
+            assert result["accepted"] == 0 and result["attempts"] == len(received) == 1
+            assert result["spent_cny"] == "0" and result["uncertain_cny"] == "0.0024"
+        finally:
+            server.shutdown()
+            thread.join()
